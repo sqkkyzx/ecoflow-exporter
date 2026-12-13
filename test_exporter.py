@@ -1,6 +1,8 @@
 import base64
 import json
 from pathlib import Path
+import socket
+import ssl
 import tempfile
 import threading
 import time
@@ -8,14 +10,14 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from prometheus_client.parser import text_string_to_metric_families
 
 from exporter import (CloudAPI, CloudError, Collector, Config, ConfigError, ServerConfig,
                       SessionPool, config_fingerprint, http_server)
 from metrics import render_metrics
-from recovery import missing_or_stale
+from recovery import ReadRecovery, missing_or_stale
 import protocol
 import ef_river3_pb2 as pb
 
@@ -115,14 +117,90 @@ class StateTests(unittest.TestCase):
         self.assertEqual(missing_or_stale(self.collector.recovery_snapshot()), "stale_data")
         self.assertNotIn('ecoflow_ac_connected{device="river3"}', render_metrics(self.collector.snapshot()).decode())
 
-    def test_invalid_soc_cannot_make_ready_endpoint_healthy(self):
-        self.collector.receive(packet(cms_batt_soc=200, plug_in_info_ac_charger_flag=1))
-        self.assertFalse(self.collector.ready())
+    def test_invalid_core_readings_trigger_throttled_recovery_until_valid_zero(self):
+        recovery = ReadRecovery(30)
+        for elapsed, soc, flag, expected in [(0, 200, 1, "no_data"), (29, 60, 2, None),
+                                              (30, 60, 2, "no_data"), (61, 0, 0, None)]:
+            with self.subTest(elapsed=elapsed):
+                self.now[0] = 1000 + elapsed
+                self.collector.receive(packet(cms_batt_soc=soc, plug_in_info_ac_charger_flag=flag,
+                                              pow_get_ac_in=12))
+                self.assertEqual(self.collector.ready(), elapsed == 61)
+                self.assertEqual(recovery.request_reason(elapsed, self.collector.recovery_snapshot()), expected)
+
+    def test_invalid_newer_soc_cannot_hide_valid_or_stale_fallback(self):
+        self.collector.receive(packet(bms_batt_soc=0))
+        for elapsed, expected in [(120, None), (120.01, "stale_data")]:
+            self.now[0] = 1000 + elapsed
+            self.collector.receive(packet(cms_batt_soc=200, plug_in_info_ac_charger_flag=1))
+            self.assertEqual(missing_or_stale(self.collector.recovery_snapshot()), expected)
+            self.assertEqual(self.collector.ready(), expected is None)
+            body = render_metrics(self.collector.snapshot())
+            self.assertEqual(b'ecoflow_battery_soc_percent{device="river3"} 0.0' in body, expected is None)
+
+    def test_per_probe_success_does_not_resample_at_stale_boundary(self):
+        self.collector.receive(packet(cms_batt_soc=55, plug_in_info_ac_charger_flag=0))
+        pool = SessionPool(ServerConfig())
+        with patch.object(pool, "get", return_value=self.collector), \
+                patch.object(self.collector, "clock", side_effect=[1120, 1120.01]):
+            for expected in (1, 0):
+                body = render_metrics(pool.snapshot(self.collector.config)).decode()
+                self.assertIn(f'probe_success{{device="river3"}} {expected}.0', body)
+                self.assertIn(f'ecoflow_metric_available{{device="river3",metric="ac_connected"}} {expected}.0', body)
+
+    def test_disconnect_and_new_data_after_capture_only_affect_next_probe(self):
+        original = self.collector.snapshot
+        def capture_then_change():
+            captured = original()
+            if captured["connected"]:
+                self.collector._reset_connection()
+            else:
+                self.collector.connected = self.collector.subscribed = True
+                self.collector.receive(packet(cms_batt_soc=30, plug_in_info_ac_charger_flag=1))
+            return captured
+
+        self.collector.receive(packet(cms_batt_soc=55, plug_in_info_ac_charger_flag=0))
+        pool = SessionPool(ServerConfig())
+        with patch.object(pool, "get", return_value=self.collector), \
+                patch.object(self.collector, "snapshot", side_effect=capture_then_change):
+            for flag in (0, None, 1):
+                snap = pool.snapshot(self.collector.config)
+                self.assertEqual(snap["probe_success"], flag is not None)
+                self.assertEqual(snap["values"].get("plug_in_info_ac_charger_flag", {}).get("value"), flag)
 
 
 class AuthTests(unittest.TestCase):
     def config(self):
         return Config("13800000000", " PRIVATE_PASSWORD ", "R655TEST1234")
+
+    def test_login_distinguishes_transport_and_auth_without_exception_details(self):
+        api = CloudAPI(self.config())
+        secret = "PRIVATE_PASSWORD"
+        for error, code, auth in [
+            (urllib.error.URLError(ssl.SSLCertVerificationError(secret)), "tls_certificate", False),
+            (ssl.SSLError(secret), "tls", False),
+            (urllib.error.URLError(socket.gaierror(secret)), "dns", False),
+            (TimeoutError(secret), "timeout", False),
+            (urllib.error.URLError(OSError(secret)), "network", False),
+            (urllib.error.HTTPError(secret, 401, secret, {}, None), "http_401", True),
+        ]:
+            with self.subTest(code=code), patch.object(api.opener, "open", side_effect=error):
+                with self.assertRaises(CloudError) as caught:
+                    api.login()
+                self.assertEqual((caught.exception.stage, caught.exception.code, caught.exception.auth),
+                                 ("login", code, auth))
+                self.assertNotIn(secret, str(caught.exception))
+
+    def test_mqtt_certificate_failure_is_redacted_and_does_not_force_relogin(self):
+        client = Mock()
+        client.connect.side_effect = ssl.SSLCertVerificationError("PRIVATE_PASSWORD")
+        collector = Collector(self.config(), mqtt_factory=Mock(return_value=client))
+        with self.assertLogs("ecoflow_exporter", level="WARNING") as logs:
+            result = collector._session("123", ("mqtt.ecoflow.com", 8883, "USER", "SECRET"))
+        self.assertEqual(result, ("network", False))
+        self.assertIn("code=tls_certificate", logs.output[0])
+        self.assertNotIn("PRIVATE_PASSWORD", str(logs.output))
+        client.disconnect.assert_called_once()
 
     def test_login_phone_and_password_contract(self):
         api = CloudAPI(self.config())
@@ -196,6 +274,8 @@ class ProbeSessionTests(unittest.TestCase):
         def stop(self):
             self.stopped += 1
 
+        request_stop = stop
+
         def ready(self):
             return False
 
@@ -241,6 +321,8 @@ class ProbeSessionTests(unittest.TestCase):
             worker.start()
         for worker in workers:
             worker.join(timeout=2)
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual(len(results), len(workers))
         self.assertEqual(len(self.FakeCollector.created), 1)
         self.assertTrue(all(item is self.FakeCollector.created[0] for item in results))
 

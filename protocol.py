@@ -12,6 +12,9 @@ import secrets
 import sys
 import time
 import uuid
+
+from recovery import merge_packet_fields
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
 class ProbeError(ValueError):
     pass
@@ -41,7 +44,7 @@ def filtered(data: dict) -> dict:
     return result
 
 def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
-    """Only decode telemetry; missing optional fields remain missing, including zero/False."""
+    """Preserve explicit zero/False readings and omit absent optional fields."""
     import ef_river3_pb2 as pb
     from google.protobuf.json_format import MessageToDict
     if len(payload) > 2_000_000:
@@ -87,11 +90,14 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
         except Exception:
             continue
         decoded = MessageToDict(message, preserving_proto_field_name=True)
-        if kind is pb.River3BMSHeartBeatReport:
+        if kind is pb.River3CMSHeartBeatReport:
+            # Only present status fields survive MessageToDict, including 0% SOC.
+            decoded = decoded.get("msg32_2_1", {})
+        elif kind is pb.River3BMSHeartBeatReport:
             # Keep BMS schema fields distinct from display/CMS values.
             decoded = {"bms_heartbeat_" + {"soc": "soc", "f32_show_soc": "display_soc", "remain_time": "remaining_minutes"}[key]: value
                        for key, value in decoded.items() if key in {"soc", "f32_show_soc", "remain_time"}}
-        merged.update(filtered(decoded))
+        merge_packet_fields(merged, filtered(decoded))
         metadata = {"cmd_func": header.cmd_func, "cmd_id": header.cmd_id}
         if header.HasField("time_snap"):
             metadata["device_time_raw"] = header.time_snap

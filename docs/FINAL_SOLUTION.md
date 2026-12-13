@@ -14,15 +14,15 @@ RIVER 3 UPS（R655）
   → VictoriaMetrics / vmalert / 通知
 ```
 
-Exporter 按 target 配置指紋在進程內維持 MQTT session；相同配置的後續 `/probe` 只續租並讀取最近緩存，不會重新登入或新開連接。HTTP `/metrics` 只返回 session pool 統計。
+Exporter 按目標配置指紋在進程內維持 MQTT 會話。相同配置在閒置期限內的後續 `/probe` 只續租並讀取一次快照，以同一時刻判斷 `probe_success` 和各項指標。新目標先使用過期會話釋出的名額。若仍滿載，回 HTTP 503 並增加 `ecoflow_exporter_sessions_rejected_total`。`/metrics` 只提供會話池統計。
 
 ## 按需補讀
 
 Exporter 不採用固定每 60 秒請求。連線和訂閱成功後：
 
 - 沒有任何有效非快取資料，發送一次空 Protobuf GET。
-- SOC 或原生 AC charger flag 未收到，繼續視為缺資料並按冷卻時間補讀。
-- 已收到的重要欄位過期，發送一次空 Protobuf GET。
+- 取有效來源中最新的 SOC，支援顯示封包、BMS 心跳和 CMS 心跳內的 `msg32_2_1.cms_batt_soc`。沒有 0–100% 的讀數，或原生 AC 旗標缺失或不為 0／1，視為缺資料並按冷卻時間補讀。
+- 若電量、AC 旗標或曾收到的 AC 輸入／輸出功率沒有新鮮的有效候選值，按需補讀。從未上報的功率不觸發請求。
 - 資料正常時不發送。
 - 每次嘗試後預設等待 30 秒；get_reply、retained 和快取回覆不刷新即時欄位時間。
 

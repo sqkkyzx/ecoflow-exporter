@@ -1,3 +1,5 @@
+# Local agent notes, test results, build artifacts and runtimes.
+/.agents/
 .env
 .env.*
 !.env.example
@@ -6,6 +8,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 config/profile.json
+config/.profile-*
 config/mac-system-roots.pem
 work/
 secrets/

@@ -7,15 +7,8 @@ from __future__ import annotations
 
 import math
 
-
-def _number(value) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        result = float(value)
-    except (OverflowError, ValueError):
-        return None
-    return result if math.isfinite(result) else None
+from read_recovery import (AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS, finite_number as _number,
+                           valid_flag, valid_soc)
 
 
 def _display_number(value: float) -> str:
@@ -33,11 +26,11 @@ def _cached(data: dict) -> bool:
     return bool(data.get("cached") or data.get("retained"))
 
 
-def _field(fields: dict, names: tuple[str, ...]) -> dict | None:
+def _field(fields: dict, names: tuple[str, ...], normalize=_number) -> dict | None:
     # Delta pushes give each field its own clock. Pick the freshest current SOC,
     # rather than allowing an old CMS value to hide a newer BMS heartbeat.
     choices = [fields[name] for name in names if isinstance(fields.get(name), dict)]
-    choices = [entry for entry in choices if _number(entry.get("value")) is not None]
+    choices = [entry for entry in choices if normalize(entry.get("value")) is not None]
     def rank(entry):
         age = _number(entry.get("age_seconds"))
         return (bool(entry.get("stale")) or _cached(entry), _cached(entry),
@@ -119,9 +112,9 @@ def format_event(event: str, data: dict) -> str | None:
                   for name, value in values.items()}
         kwargs = {"connected": True, "cached": True}
         return "收到讀取回覆（設備採樣時間未確認）：" + "｜".join([
-            _metric("電量", "%", _field(fields, ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc")), **kwargs),
-            _metric("AC 輸入", " W", _field(fields, ("pow_get_ac_in",)), **kwargs),
-            _metric("AC 輸出", " W", _field(fields, ("pow_get_ac_out", "pow_get_ac")), absolute=True, **kwargs),
+            _metric("電量", "%", _field(fields, SOC_KEYS, valid_soc), **kwargs),
+            _metric("AC 輸入", " W", _field(fields, AC_INPUT_KEYS), **kwargs),
+            _metric("AC 輸出", " W", _field(fields, AC_OUTPUT_KEYS), absolute=True, **kwargs),
         ])
     if event == "decode_error":
         return "有一筆訊息未能解析；仍繼續接收。"
@@ -145,15 +138,13 @@ def format_event(event: str, data: dict) -> str | None:
     header = status + (f"；最近指標於{_age(age)}。" if _number(age) is not None else "；尚未收到非快取指標。")
     kwargs = {"connected": connected, "cached": cached}
     metrics = [
-        _metric("電量", "%", _field(fields, ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc")), **kwargs),
-        _metric("AC 輸入", " W", _field(fields, ("pow_get_ac_in",)), **kwargs),
-        _metric("AC 輸出", " W", _field(fields, ("pow_get_ac_out", "pow_get_ac")), absolute=True, **kwargs),
+        _metric("電量", "%", _field(fields, SOC_KEYS, valid_soc), **kwargs),
+        _metric("AC 輸入", " W", _field(fields, AC_INPUT_KEYS), **kwargs),
+        _metric("AC 輸出", " W", _field(fields, AC_OUTPUT_KEYS), absolute=True, **kwargs),
     ]
     entry = fields.get("plug_in_info_ac_charger_flag")
     raw_flag = entry.get("value") if isinstance(entry, dict) else None
-    if isinstance(raw_flag, bool):
-        raw_flag = int(raw_flag)
-    if _number(raw_flag) in (0, 1):
+    if valid_flag(raw_flag) is not None:
         text = "1／設備回報已連接" if raw_flag == 1 else "0／設備回報未連接"
         flag = f"AC 連接旗標：{text}（{_field_age(entry, **kwargs)}）。"
         if not connected or entry.get("stale") or cached or _cached(entry):

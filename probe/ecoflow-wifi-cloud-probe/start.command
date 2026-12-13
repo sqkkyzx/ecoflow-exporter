@@ -3,8 +3,8 @@ set -eu
 umask 077
 PROBE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$PROBE_DIR/../.." && pwd)"
-PROBE_ENV="$PROJECT_DIR/work/ecoflow-probe-runtime"
-PROBE_CA="$PROJECT_DIR/config/mac-system-roots.pem"
+PROBE_ENV="$PROJECT_DIR/.agents/work/ecoflow-probe-runtime"
+PROBE_CA="$PROJECT_DIR/.agents/certs/mac-system-roots.pem"
 cd "$PROBE_DIR"
 echo 'EcoFlow RIVER 3 UPS 唯讀採集測試'
 if ! command -v python3 >/dev/null 2>&1; then
@@ -26,5 +26,5 @@ if ! "$PROBE_ENV/bin/python" -c 'import paho.mqtt.client; import probe; import e
 fi
 "$PROBE_ENV/bin/python" "$PROBE_DIR/probe.py" wizard || PROBE_EXIT=$?
 echo
-echo "已結束（退出碼 ${PROBE_EXIT:-0}）。結果保存在工具資料夾的 results/。"
+echo "已結束（退出碼 ${PROBE_EXIT:-0}）。雲端採集結果保存在 $PROJECT_DIR/.agents/probe/results/。"
 read 'REPLY?按 Enter 關閉……'

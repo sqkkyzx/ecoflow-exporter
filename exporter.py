@@ -9,12 +9,12 @@ import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
-import math
 import os
 from pathlib import Path
 import random
 import re
 import signal
+import socket
 import ssl
 import threading
 import time
@@ -24,14 +24,13 @@ import urllib.request
 
 import paho.mqtt.client as mqtt
 
-from metrics import render_metrics
+from metrics import render_metrics, snapshot_ready
 from protocol import app_client_id, decode_message, read_request
 from recovery import ReadRecovery
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 LOG = logging.getLogger("ecoflow_exporter")
 API_HOSTS = {"api-cn.ecoflow.com", "api.ecoflow.com", "api-e.ecoflow.com"}
-SOC_KEYS = ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc")
 _SESSION_HASH_KEY = os.urandom(32)
 
 
@@ -197,6 +196,20 @@ class CloudError(RuntimeError):
         super().__init__(f"stage={stage} code={code}")
 
 
+def transport_error_code(exc: BaseException) -> str:
+    """Classify transport failures without exposing URL, broker or credentials."""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "tls_certificate"
+    if isinstance(reason, ssl.SSLError):
+        return "tls"
+    if isinstance(reason, socket.gaierror):
+        return "dns"
+    if isinstance(reason, TimeoutError):
+        return "timeout"
+    return "network"
+
+
 class CloudAPI:
     def __init__(self, config: Config):
         self.config = config
@@ -221,8 +234,8 @@ class CloudAPI:
                 raw = response.read(2_000_001)
         except urllib.error.HTTPError as exc:
             raise CloudError(stage, f"http_{exc.code}", exc.code in {401, 403, 429}) from None
-        except (urllib.error.URLError, OSError, TimeoutError):
-            raise CloudError(stage, "network") from None
+        except OSError as exc:
+            raise CloudError(stage, transport_error_code(exc)) from None
         if len(raw) > 2_000_000:
             raise CloudError(stage, "oversize")
         try:
@@ -287,7 +300,6 @@ class Collector:
             "messages", "decoded_live", "cached", "decode_errors", "reads_no_data",
             "reads_stale", "read_errors", "reconnects", "auth_errors", "login_attempts",
             "cert_refreshes", "connection_attempts")}
-        self.client = None
         self.client_id = None
         self.thread = threading.Thread(target=self._run, name="ecoflow-collector", daemon=True)
 
@@ -302,18 +314,7 @@ class Collector:
                     "last_read_reason": self.last_read_reason}
 
     def ready(self):
-        snap = self.snapshot()
-        if not snap["connected"] or not snap["subscribed"]:
-            return False
-        def fresh(key):
-            value = snap["values"].get(key)
-            return value is not None and 0 <= snap["now"] - value["timestamp"] <= snap["stale_seconds"]
-        flag = snap["values"].get("plug_in_info_ac_charger_flag", {})
-        valid_soc = any(fresh(key) and not isinstance(snap["values"][key]["value"], bool)
-                        and isinstance(snap["values"][key]["value"], (int, float))
-                        and math.isfinite(snap["values"][key]["value"])
-                        and 0 <= snap["values"][key]["value"] <= 100 for key in SOC_KEYS)
-        return valid_soc and fresh("plug_in_info_ac_charger_flag") and flag.get("value") in (0, 1)
+        return snapshot_ready(self.snapshot())
 
     def receive(self, payload: bytes, *, retained=False, reply=False):
         with self.lock:
@@ -348,17 +349,16 @@ class Collector:
     def start(self):
         self.thread.start()
 
-    def stop(self):
+    def request_stop(self) -> threading.Thread | None:
+        # The worker owns the MQTT socket and disconnects it in _session's
+        # finally block. No network I/O or joins while holding the pool lock.
         self.stop_event.set()
-        with self.lock:
-            client = self.client
-        if client is not None:
-            try:
-                client.disconnect()
-            except Exception:
-                pass
-        if self.thread.is_alive():
-            self.thread.join(timeout=25)
+        return self.thread if self.thread.is_alive() else None
+
+    def stop(self):
+        worker = self.request_stop()
+        if worker is not None:
+            worker.join(timeout=25)
 
     def _reset_connection(self):
         with self.lock:
@@ -379,7 +379,6 @@ class Collector:
         client.tls_set_context(ssl.create_default_context())
         client.connect_timeout = 20
         with self.lock:
-            self.client = client
             self.counters["connection_attempts"] += 1
         topic = f"/app/device/property/{self.config.sn}"
         get_topic = f"/app/{uid}/{self.config.sn}/thing/property/get"
@@ -422,7 +421,11 @@ class Collector:
         started, loop_started = self.monotonic(), False
         recovery = ReadRecovery(self.config.read_cooldown_seconds)
         try:
+            if self.stop_event.is_set():
+                return outcome["reason"], False
             client.connect(host, port, keepalive=30)
+            if self.stop_event.is_set():
+                return outcome["reason"], False
             client.loop_start()
             loop_started = True
             while not self.stop_event.is_set() and not done.is_set():
@@ -445,8 +448,8 @@ class Collector:
                     else:
                         LOG.info("Read request trigger=%s", reason)
                 self.stop_event.wait(0.5)
-        except (OSError, TimeoutError, ValueError):
-            LOG.warning("MQTT transport failed")
+        except (OSError, ValueError) as exc:
+            LOG.warning("MQTT transport failed code=%s", transport_error_code(exc))
         finally:
             try:
                 client.disconnect()
@@ -455,8 +458,6 @@ class Collector:
             if loop_started:
                 client.loop_stop()
             self._reset_connection()
-            with self.lock:
-                self.client = None
         return outcome["reason"], outcome["established"]
 
     def _run(self):
@@ -474,11 +475,15 @@ class Collector:
                         with self.lock:
                             self.login_ok = True
                         LOG.info("App login succeeded")
+                    if self.stop_event.is_set():
+                        break
                     with self.lock:
                         self.counters["cert_refreshes"] += 1
                     certification = self.api.certification(token, uid)
                     last_cert = self.monotonic()
                     LOG.info("MQTT credentials obtained")
+                if self.stop_event.is_set():
+                    break
                 if attempts:
                     with self.lock:
                         self.counters["reconnects"] += 1
@@ -532,6 +537,14 @@ class _SessionEntry:
     last_used: float
 
 
+class SessionPoolFull(RuntimeError):
+    pass
+
+
+class SessionPoolStopped(RuntimeError):
+    pass
+
+
 class SessionPool:
     """Keep one background MQTT collector per credential/device configuration."""
 
@@ -541,73 +554,80 @@ class SessionPool:
         self.clock = clock
         self.lock = threading.RLock()
         self.sessions: dict[str, _SessionEntry] = {}
+        self._retiring: set[threading.Thread] = set()
         self.stop_event = threading.Event()
         self.janitor: threading.Thread | None = None
         self.created_total = 0
         self.reused_total = 0
         self.evicted_total = 0
+        self.rejected_total = 0
 
     def start(self):
-        if self.janitor is None:
-            self.janitor = threading.Thread(target=self._reap_loop, name="ecoflow-session-reaper", daemon=True)
-            self.janitor.start()
+        with self.lock:
+            if self.janitor is None and not self.stop_event.is_set():
+                janitor = threading.Thread(target=self._reap_loop, name="ecoflow-session-reaper", daemon=True)
+                janitor.start()
+                self.janitor = janitor
+
+    def _retire_locked(self, collector: Collector):
+        worker = collector.request_stop()
+        if worker is not None:
+            self._retiring.add(worker)
+
+    def _expire_locked(self, now: float) -> int:
+        self._retiring = {worker for worker in self._retiring if worker.is_alive()}
+        expired = [key for key, entry in self.sessions.items()
+                   if now - entry.last_used >= self.settings.session_ttl_seconds]
+        for key in expired:
+            self._retire_locked(self.sessions.pop(key).collector)
+        self.evicted_total += len(expired)
+        return len(expired)
 
     def get(self, config: Config) -> Collector:
         key = config_fingerprint(config)
-        evicted = []
         with self.lock:
+            if self.stop_event.is_set():
+                raise SessionPoolStopped
             now = self.clock()
             entry = self.sessions.get(key)
-            if entry is not None:
-                if now - entry.last_used < self.settings.session_ttl_seconds:
-                    entry.last_used = now
-                    self.reused_total += 1
-                    return entry.collector
-                del self.sessions[key]
-                evicted.append(entry.collector)
-                self.evicted_total += 1
+            if entry is not None and now - entry.last_used < self.settings.session_ttl_seconds:
+                entry.last_used = now
+                self.reused_total += 1
+                return entry.collector
+            self._expire_locked(now)
             if len(self.sessions) >= self.settings.max_sessions:
-                old_key, old_entry = min(self.sessions.items(), key=lambda item: item[1].last_used)
-                del self.sessions[old_key]
-                evicted.append(old_entry.collector)
-                self.evicted_total += 1
+                self.rejected_total += 1
+                raise SessionPoolFull
             collector = self.collector_factory(config)
+            try:
+                if self.stop_event.is_set():
+                    raise SessionPoolStopped
+                collector.start()
+                if self.stop_event.is_set():
+                    raise SessionPoolStopped
+            except Exception:
+                self._retire_locked(collector)
+                raise
             self.sessions[key] = _SessionEntry(collector, now)
             self.created_total += 1
-            collector.start()
-        self._stop_async(evicted)
-        return collector
+            return collector
 
     def snapshot(self, config: Config) -> dict:
         collector = self.get(config)
         snapshot = collector.snapshot()
         # The session key deliberately excludes device_name; labels are per request.
         snapshot["device"] = config.device_name
-        snapshot["probe_success"] = collector.ready()
+        snapshot["probe_success"] = snapshot_ready(snapshot)
         return snapshot
 
     def reap(self) -> int:
-        expired = []
-        cutoff = self.clock() - self.settings.session_ttl_seconds
         with self.lock:
-            for key, entry in list(self.sessions.items()):
-                if entry.last_used <= cutoff:
-                    expired.append(entry.collector)
-                    del self.sessions[key]
-        for collector in expired:
-            collector.stop()
-        with self.lock:
-            self.evicted_total += len(expired)
-        return len(expired)
-
-    @staticmethod
-    def _stop_async(collectors):
-        for collector in collectors:
-            threading.Thread(target=collector.stop, name="ecoflow-session-stop", daemon=True).start()
+            return self._expire_locked(self.clock())
 
     def metrics(self) -> bytes:
         with self.lock:
             active, created, reused, evicted = len(self.sessions), self.created_total, self.reused_total, self.evicted_total
+            rejected = self.rejected_total
         return (
             "# HELP ecoflow_exporter_sessions Active cached MQTT sessions.\n"
             "# TYPE ecoflow_exporter_sessions gauge\n"
@@ -618,9 +638,12 @@ class SessionPool:
             "# HELP ecoflow_exporter_sessions_reused_total Probe requests reusing cached MQTT sessions.\n"
             "# TYPE ecoflow_exporter_sessions_reused_total counter\n"
             f"ecoflow_exporter_sessions_reused_total {reused}\n"
-            "# HELP ecoflow_exporter_sessions_evicted_total MQTT sessions stopped after idle timeout or capacity eviction.\n"
+            "# HELP ecoflow_exporter_sessions_evicted_total MQTT sessions retired after idle timeout.\n"
             "# TYPE ecoflow_exporter_sessions_evicted_total counter\n"
             f"ecoflow_exporter_sessions_evicted_total {evicted}\n"
+            "# HELP ecoflow_exporter_sessions_rejected_total Probe requests rejected because all session slots are in use.\n"
+            "# TYPE ecoflow_exporter_sessions_rejected_total counter\n"
+            f"ecoflow_exporter_sessions_rejected_total {rejected}\n"
         ).encode()
 
     def _reap_loop(self):
@@ -628,15 +651,21 @@ class SessionPool:
         while not self.stop_event.wait(interval):
             self.reap()
 
-    def stop(self):
+    def stop(self, timeout: float = 25):
         self.stop_event.set()
-        if self.janitor is not None:
-            self.janitor.join(timeout=2)
+        deadline = time.monotonic() + timeout
         with self.lock:
-            collectors = [entry.collector for entry in self.sessions.values()]
+            for entry in self.sessions.values():
+                self._retire_locked(entry.collector)
             self.sessions.clear()
-        for collector in collectors:
-            collector.stop()
+            workers = list(self._retiring)
+            if self.janitor is not None:
+                workers.append(self.janitor)
+        for worker in workers:
+            worker.join(timeout=max(0, deadline - time.monotonic()))
+        remaining = sum(worker.is_alive() for worker in workers)
+        if remaining:
+            LOG.warning("Shutdown deadline reached with %d workers still stopping", remaining)
 
 
 def _query_params(path: str) -> dict:
@@ -669,6 +698,12 @@ def http_server(collector_or_pool, host: str, port: int):
                 except ConfigError:
                     self.reply(400, b"invalid probe configuration\n")
                     return
+                except SessionPoolFull:
+                    self.reply(503, b"session pool full\n")
+                    return
+                except SessionPoolStopped:
+                    self.reply(503, b"exporter stopping\n")
+                    return
                 except Exception as exc:
                     LOG.error("Probe request failed type=%s", type(exc).__name__)
                     self.reply(503, b"probe unavailable\n")
@@ -686,7 +721,7 @@ def http_server(collector_or_pool, host: str, port: int):
                 if pool is not None:
                     with pool.lock:
                         collectors = [entry.collector for entry in pool.sessions.values()]
-                    ready = any(item.ready() for item in collectors)
+                    ready = not pool.stop_event.is_set() and any(item.ready() for item in collectors)
                 else:
                     ready = collector.ready()
                 self.reply(200 if ready else 503, b"ready\n" if ready else b"waiting for fresh SOC and AC flag\n")
@@ -735,9 +770,10 @@ def main():
         while not pool.stop_event.wait(1):
             pass
     finally:
-        pool.stop()
+        pool.stop_event.set()
         server.shutdown()
         server.server_close()
+        pool.stop()
         http_thread.join(timeout=2)
     return 0
 

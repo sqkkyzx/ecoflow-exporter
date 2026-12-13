@@ -37,6 +37,31 @@ class ProbeTests(unittest.TestCase):
             self.assertEqual(data["plug_in_info_ac_charger_flag"], 0)
             self.assertNotIn("plug_in_info_ac_in_vol", data)
 
+    def test_invalid_cms_duplicate_cannot_overwrite_valid_zero_in_same_packet(self):
+        display = pb.River3DisplayPropertyUpload(cms_batt_soc=0)
+        packet = pb.River3HeaderMessage.FromString(self.packet(display))
+        heartbeat = pb.River3CMSHeartBeatReport()
+        heartbeat.msg32_2_1.cms_batt_soc = 200
+        packet.header.add(cmd_func=32, cmd_id=2, pdata=heartbeat.SerializeToString())
+        self.assertEqual(probe.decode_message(packet.SerializeToString())[0]["cms_batt_soc"], 0)
+
+    def test_cms_heartbeat_preserves_present_soc_and_merges_display_fields(self):
+        for soc in (None, 0, 12.5):
+            with self.subTest(soc=soc):
+                display = pb.River3DisplayPropertyUpload(plug_in_info_ac_charger_flag=1)
+                packet = pb.River3HeaderMessage.FromString(self.packet(display))
+                heartbeat = pb.River3CMSHeartBeatReport()
+                heartbeat.msg32_2_1.cms_batt_vol_mv = 25000  # Not in the telemetry allowlist.
+                if soc is not None:
+                    heartbeat.msg32_2_1.cms_batt_soc = soc
+                packet.header.add(cmd_func=32, cmd_id=2, pdata=heartbeat.SerializeToString())
+                values, headers, _ = probe.decode_message(base64.b64encode(packet.SerializeToString()))
+                expected = {"plug_in_info_ac_charger_flag": 1}
+                if soc is not None:
+                    expected["cms_batt_soc"] = soc
+                self.assertEqual(values, expected)
+                self.assertEqual(len(headers), 2)
+
     def test_runtime_voltage_and_multi_header(self):
         runtime = pb.River3RuntimePropertyUpload()
         runtime.plug_in_info_ac_in_vol = 221.5

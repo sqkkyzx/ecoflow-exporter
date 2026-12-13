@@ -1,36 +1,68 @@
 """Request telemetry only when missing or stale, with a response-wait cooldown."""
 
-CORE_GROUPS = (
-    ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc"),
-    ("pow_get_ac_in",),
-    ("pow_get_ac_out", "pow_get_ac"),
-    ("plug_in_info_ac_charger_flag",),
+import math
+
+SOC_KEYS = ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc")
+AC_FLAG_KEYS = ("plug_in_info_ac_charger_flag",)
+AC_INPUT_KEYS = ("pow_get_ac_in",)
+AC_OUTPUT_KEYS = ("pow_get_ac_out", "pow_get_ac")
+
+
+def finite_number(value) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def valid_soc(value) -> float | None:
+    number = finite_number(value)
+    return number if number is not None and 0 <= number <= 100 else None
+
+
+def valid_flag(value) -> float | None:
+    number = float(value) if isinstance(value, bool) else finite_number(value)
+    return number if number in (0, 1) else None
+
+
+# Never-reported power groups are optional across firmware versions.
+READ_GROUPS = (
+    (SOC_KEYS, valid_soc, True),
+    (AC_FLAG_KEYS, valid_flag, True),
+    (AC_INPUT_KEYS, finite_number, False),
+    (AC_OUTPUT_KEYS, finite_number, False),
 )
-REQUIRED_GROUPS = (CORE_GROUPS[0], CORE_GROUPS[3])
+_NORMALIZERS = {key: normalize for names, normalize, _ in READ_GROUPS for key in names}
+
+
+def merge_packet_fields(merged: dict, fields: dict) -> None:
+    """Prefer a valid reading over an invalid duplicate in the same envelope."""
+    for name, value in fields.items():
+        normalize = _NORMALIZERS.get(name)
+        if name in merged and normalize and normalize(merged[name]) is not None and normalize(value) is None:
+            continue
+        merged[name] = value
 
 
 def missing_or_stale(snapshot: dict) -> str | None:
     if snapshot.get("broker_connected") is not True:
         return None
     fields = snapshot.get("fields", {})
-    # This exporter promises SOC and a native AC-presence flag. Continuous power
-    # updates alone must not prevent recovery of a missing required group.
-    if any(not any(isinstance(fields.get(name), dict) and "value" in fields[name]
-                   for name in group) for group in REQUIRED_GROUPS):
-        return "no_data"
-    seen_groups = []
-    for names in CORE_GROUPS:
-        seen = [fields[name] for name in names
-                if isinstance(fields.get(name), dict) and "value" in fields[name]]
-        if seen:
-            seen_groups.append(seen)
-    if not seen_groups:
-        return "no_data"
-    # Only track groups this firmware has actually sent. Missing optional
-    # fields must not keep the reader permanently requesting data.
-    if any(all(entry.get("stale") is True for entry in group) for group in seen_groups):
-        return "stale_data"
-    return None
+    stale = False
+    for names, normalize, required in READ_GROUPS:
+        seen = [fields[k] for k in names if isinstance(fields.get(k), dict) and "value" in fields[k]]
+        if not seen and not required:
+            continue
+        # A fresh but invalid source must not mask a stale alternative.
+        valid = [entry for entry in seen if normalize(entry["value"]) is not None]
+        if not valid:
+            return "no_data"
+        if all(entry.get("stale") is True for entry in valid):
+            stale = True
+    return "stale_data" if stale else None
 
 
 class ReadRecovery:

@@ -95,6 +95,12 @@ class ConsoleViewTests(unittest.TestCase):
         failure = format_event("mqtt_connect", {"code": secret, "reason": secret})
         self.assertNotIn(secret, failure)
 
+    def test_invalid_soc_cannot_hide_valid_zero_or_be_displayed_as_current(self):
+        fields = {"cms_batt_soc": self.field(200, 0), "bms_batt_soc": self.field(0, 5)}
+        self.assertIn("電量：0%", self.snapshot(fields))
+        del fields["bms_batt_soc"]
+        self.assertIn("電量：尚未收到", self.snapshot(fields))
+
     def test_summary_reports_counts_without_claiming_sample_freshness(self):
         text = format_event("summary", {"messages": 120, "decoded_live_messages": 75,
                                         "note": "secret"})

@@ -28,9 +28,10 @@ from zoneinfo import ZoneInfo
 from console_view import format_event
 from credential_store import CredentialStoreError, get_password, set_password
 from profile_store import load_profile, normalize_phone, save_profile
-from read_recovery import ReadRecovery
+from read_recovery import ReadRecovery, merge_packet_fields, valid_flag
 
 ROOT = Path(__file__).resolve().parent
+RESULTS_DIR = ROOT.parents[1] / ".agents" / "probe" / "results"
 sys.path.insert(0, str(ROOT / "vendor"))
 FIELDS = {
     "cms_batt_soc", "bms_batt_soc", "pow_in_sum_w", "pow_out_sum_w",
@@ -205,7 +206,7 @@ def filtered(data: dict) -> dict:
 
 
 def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
-    """Only decode telemetry; missing optional fields remain missing, including zero/False."""
+    """Preserve explicit zero/False readings and omit absent optional fields."""
     import ef_river3_pb2 as pb
     from google.protobuf.json_format import MessageToDict
     if len(payload) > 2_000_000:
@@ -251,11 +252,14 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
         except Exception:
             continue
         decoded = MessageToDict(message, preserving_proto_field_name=True)
-        if kind is pb.River3BMSHeartBeatReport:
+        if kind is pb.River3CMSHeartBeatReport:
+            # Only present status fields survive MessageToDict, including 0% SOC.
+            decoded = decoded.get("msg32_2_1", {})
+        elif kind is pb.River3BMSHeartBeatReport:
             # Keep BMS schema fields distinct from display/CMS values.
             decoded = {"bms_heartbeat_" + {"soc": "soc", "f32_show_soc": "display_soc", "remain_time": "remaining_minutes"}[key]: value
                        for key, value in decoded.items() if key in {"soc", "f32_show_soc", "remain_time"}}
-        merged.update(filtered(decoded))
+        merge_packet_fields(merged, filtered(decoded))
         metadata = {"cmd_func": header.cmd_func, "cmd_id": header.cmd_id}
         if header.HasField("time_snap"):
             metadata["device_time_raw"] = header.time_snap
@@ -276,12 +280,12 @@ class Telemetry:
 
     def snapshot(self, now: float, connected: bool, stale: float) -> dict:
         fields = {key: {"value": value, "age_seconds": round(max(0, now - ts), 1),
-                        "stale": not connected or now - ts > stale}
+                        "stale": not connected or not 0 <= now - ts <= stale}
                   for key, (value, ts) in self.values.items()}
         # Never infer grid status from watts, voltage, or an absent flag.
         flag = fields.get("plug_in_info_ac_charger_flag")
         ac = "unknown"
-        if flag and not flag["stale"] and flag["value"] in (0, 1):
+        if flag and not flag["stale"] and valid_flag(flag["value"]) is not None:
             ac = "flag_on" if flag["value"] else "flag_off"
         return {"broker_connected": connected, "ac_charger_flag_state": ac,
                 "last_telemetry_receive_age_seconds": None if self.last_live is None else round(now - self.last_live, 1),
@@ -357,7 +361,7 @@ def cloud_probe(args):
     get_topic = f"/app/{uid}/{sn}/thing/property/get"
     reply_topic = get_topic + "_reply"
     topics = [(data_topic, 1), (reply_topic, 1)]
-    out = Path(args.output) if args.output else ROOT / "results" / (time.strftime("cloud-%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2) + ".jsonl")
+    out = Path(args.output) if args.output else RESULTS_DIR / (time.strftime("cloud-%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2) + ".jsonl")
     recorder = Recorder(out, verbose=args.verbose)
 
     def on_connect(c, userdata, flags, reason_code, properties):
@@ -419,8 +423,8 @@ def cloud_probe(args):
         client.loop_start()
         loop_started = True
         while time.monotonic() - started < args.seconds:
-            now = time.monotonic()
             with lock:
+                now = time.monotonic()
                 fatal, connected, ready = state["fatal"], state["connected"], state["ready"]
                 snapshot = telemetry.snapshot(now, connected, args.stale)
             if fatal:
@@ -498,7 +502,9 @@ def official_probe(args):
 
 
 def show_status(args):
-    files = sorted((ROOT / "results").glob("cloud-*.jsonl"))
+    files = sorted(RESULTS_DIR.glob("cloud-*.jsonl"))
+    if not files:
+        files = sorted((ROOT / "results").glob("cloud-*.jsonl"))  # Older checkouts.
     path = Path(args.file) if args.file else (files[-1] if files else None)
     if path is None:
         raise ProbeError("尚無採集結果。")

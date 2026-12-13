@@ -74,13 +74,45 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build and push image
+      - name: Build and push by digest
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test both platforms without device credentials
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          for platform in linux/amd64 linux/arm64; do
+            id=$(docker run -d --pull=always --platform "$platform" -p 127.0.0.1::9098 "$IMAGE")
+            trap 'docker logs "$id" && docker rm -f "$id"' EXIT
+            url="http://$(docker port "$id" 9098/tcp)"
+            curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "$url/healthz" | grep -Fx ok
+            curl -fsS "$url/metrics" | grep -Fx 'ecoflow_exporter_sessions 0'
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/readyz")" = 503
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/probe")" = 400
+            docker stop --timeout 30 "$id"
+            test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
+            docker rm "$id"
+            trap - EXIT
+            echo "$platform smoke test passed"
+          done
+
+      - name: Publish tested image tags
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then args+=(--tag "$tag"); fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "$IMAGE"

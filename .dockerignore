@@ -12,3 +12,5 @@
 !vendor/ef_river3.proto
 !vendor/ef_river3_pb2.py
 !vendor/LICENSE
+# Keep local agent output private even if the allowlist is broadened.
+.agents/

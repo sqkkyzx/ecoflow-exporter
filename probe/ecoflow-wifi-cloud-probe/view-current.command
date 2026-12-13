@@ -2,7 +2,7 @@
 set -eu
 PROBE_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$PROBE_DIR/../.." && pwd)"
-PROBE_PYTHON="$PROJECT_DIR/work/ecoflow-probe-runtime/bin/python"
+PROBE_PYTHON="$PROJECT_DIR/.agents/work/ecoflow-probe-runtime/bin/python"
 cd "$PROBE_DIR"
 if [[ ! -x "$PROBE_PYTHON" ]]; then
   echo '請先用 start.command 完成初次設定。'

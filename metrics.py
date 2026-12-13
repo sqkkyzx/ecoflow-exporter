@@ -7,38 +7,18 @@ device value disappears. This module never logs or labels account credentials.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
 from typing import Callable
 
 from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
-
-def _number(value, *, allow_bool: bool = False) -> float | None:
-    if isinstance(value, bool) and not allow_bool:
-        return None
-    if not isinstance(value, (int, float)):
-        return None
-    try:
-        number = float(value)
-    except (OverflowError, ValueError):
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _soc(value) -> float | None:
-    number = _number(value)
-    return number if number is not None and 0 <= number <= 100 else None
+from recovery import (AC_FLAG_KEYS, AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS,
+                      finite_number as _number, valid_flag, valid_soc)
 
 
 def _output_power(value) -> float | None:
     number = _number(value)
     return abs(number) if number is not None else None
-
-
-def _flag(value) -> float | None:
-    number = _number(value, allow_bool=True)
-    return number if number in (0, 1) else None
 
 
 @dataclass(frozen=True)
@@ -51,18 +31,19 @@ class MetricSpec:
 
 # The most recently received valid candidate wins, rather than a fixed CMS/BMS
 # preference hiding a fresh heartbeat behind an old display-property value.
+SOC = MetricSpec("battery_soc_percent", "Battery state of charge in percent.", SOC_KEYS, valid_soc)
+AC_FLAG = MetricSpec("ac_connected", "Native AC charger connection flag, 1 connected or 0 disconnected; verify on the device.",
+                     AC_FLAG_KEYS, valid_flag)
 DEVICE_METRICS = (
-    MetricSpec("battery_soc_percent", "Battery state of charge in percent.",
-               ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_heartbeat_soc"), _soc),
-    MetricSpec("ac_input_power_watts", "AC input power in watts.", ("pow_get_ac_in",)),
+    SOC,
+    MetricSpec("ac_input_power_watts", "AC input power in watts.", AC_INPUT_KEYS),
     MetricSpec("ac_output_power_watts", "Absolute AC output power in watts.",
-               ("pow_get_ac_out", "pow_get_ac"), _output_power),
+               AC_OUTPUT_KEYS, _output_power),
     MetricSpec("total_input_power_watts", "Total input power in watts.", ("pow_in_sum_w",)),
     MetricSpec("total_output_power_watts", "Absolute total output power in watts.",
                ("pow_out_sum_w",), _output_power),
     MetricSpec("solar_input_power_watts", "Solar input power in watts.", ("pow_get_pv",)),
-    MetricSpec("ac_connected", "Native AC charger connection flag, 1 connected or 0 disconnected; verify on the device.",
-               ("plug_in_info_ac_charger_flag",), _flag),
+    AC_FLAG,
 )
 
 
@@ -82,6 +63,17 @@ def _selected(values: dict, spec: MetricSpec, now: float) -> tuple[float, float,
             continue
         candidates.append((value, timestamp, max(0.0, now - timestamp)))
     return max(candidates, key=lambda entry: entry[1]) if candidates else None
+
+
+def snapshot_ready(snapshot: dict) -> bool:
+    """Use the same instant and valid candidates as the per-metric gauges."""
+    if snapshot.get("connected") is not True or snapshot.get("subscribed") is not True:
+        return False
+    for spec in (SOC, AC_FLAG):
+        reading = _selected(snapshot["values"], spec, snapshot["now"])
+        if reading is None or reading[2] > snapshot["stale_seconds"]:
+            return False
+    return True
 
 
 def _gauge(name: str, help_text: str, labels: list[str], value: float, *, extra_labels=None):
@@ -210,4 +202,4 @@ def render_metrics(snapshot: dict, config: dict | None = None) -> bytes:
     return generate_latest(registry)
 
 
-__all__ = ["DEVICE_METRICS", "render_metrics"]
+__all__ = ["DEVICE_METRICS", "render_metrics", "snapshot_ready"]

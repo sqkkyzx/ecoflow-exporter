@@ -1,6 +1,6 @@
 # 中國區 RIVER 3 UPS：Mac Wi-Fi／雲端唯讀測試
 
-本工具用於確認「能否採集」，尚不是正式告警服務。中國區登入＋certification＋這台設備的即時推送，仍需本機帳號實測。它不會修改 AC/DC 開關、充放電上限、韌體、設備網路或 DNS，也不會發送通知。
+本工具用於短時間驗證雲端採集。歷史實測與新版 exporter 的驗證範圍見 [驗證記錄](../../VALIDATION.md)。它不會修改 AC/DC 開關、充放電上限、韌體、設備網路或 DNS，也不會發送通知。
 
 ## 在這台 Mac 啟動
 
@@ -10,12 +10,12 @@
 ./start.command
 ```
 
-啟動器使用 Python 3.10+，在專案本機的 `work/ecoflow-probe-runtime/` 建立獨立環境，安裝鎖定版本的 paho-mqtt／protobuf；不安裝全域套件。首次執行需要下載依賴；`work/` 不納入版本控制。
+啟動器使用 Python 3.10+，在專案本機的 `.agents/work/ecoflow-probe-runtime/` 建立獨立環境，安裝鎖定版本的 paho-mqtt／protobuf；不安裝全域套件。首次執行需要下載依賴；`.agents/` 不納入版本控制。
 
-這台 Mac 的 Python 預設 CA 路徑不完整；啟動器會將 macOS 系統根憑證匯出到專案 `config/mac-system-roots.pem`，僅供這個進程驗證 TLS，不修改系統信任設定，也不停用驗證。直接執行 Python 時，先在同一個 Terminal 執行：
+這台 Mac 的 Python 預設 CA 路徑不完整；啟動器會將 macOS 系統根憑證匯出到專案 `.agents/certs/mac-system-roots.pem`，僅供這個進程驗證 TLS，不修改系統信任設定，也不停用驗證。直接執行 Python 時，先在同一個 Terminal 執行：
 
 ```zsh
-export SSL_CERT_FILE="../../config/mac-system-roots.pem"
+export SSL_CERT_FILE="../../.agents/certs/mac-system-roots.pem"
 ```
 
 選項：
@@ -25,7 +25,7 @@ export SSL_CERT_FILE="../../config/mac-system-roots.pem"
 3. **官方 API。**僅已有 AccessKey／SecretKey 時使用；與 App 帳密模式分開。預設測中國區，可能回 503。官方設備清單有此 SN，也不代表 quota 權限已開放。結果只列白名單指標，不列出設備清單與 SN。
 4. **更換帳號／密碼／SN。**重新輸入，成功登入後更新保存設定。不會發出設備控制指令。
 5. **查看最近一次採集中文摘要。**只讀既有結果檔，不登入、不建立第二條 MQTT 連線。也可雙擊 `view-current.command`。
-6. **不開 App 的按需讀取測試。**連線並訂閱成功後，若尚未取得有效指標，立即向同一設備 `/get` 發送最小 Protobuf GET（只有 src、dest、seq、from，無設定 payload）；之後僅在重要資料過期時補讀，不按固定週期發送。一次嘗試後等待 30 秒；若仍無資料／仍過期，才再嘗試。開始前完全退出手機 App，測試中不要開設備頁；觀察能否獨立取得並持續更新。此路徑有 RIVER 3 開源實作依據，但這台國行機器能否藉此維持推送仍待實測。讀取回覆與非快取設備推送分開顯示，不自動把回覆當作新採樣。
+6. **不開 App 的按需讀取測試。**開始前完全退出手機 App，測試中不要開設備頁。訂閱成功後，若缺少有效電量或 AC 旗標，或重要資料過期，向同一設備 `/get` 發送最小 Protobuf GET（只有 src、dest、seq、from，無設定 payload）。嘗試後至少等待 30 秒，資料正常時不發送。讀取回覆與非快取設備推送分開顯示，不自動把回覆當作新採樣。
 
 macOS 可能要求解鎖或允許 Python 存取鑰匙圈。若取消／拒絕，工具會明確顯示密碼未保存或未能讀取，不會改存明文。現有舊版採集程序不會自動升級；它先前輸入的密碼沒有保存，下次仍需輸入一次才可存入鑰匙圈。
 
@@ -48,30 +48,30 @@ macOS 可能要求解鎖或允許 Python 存取鑰匙圈。若取消／拒絕，
 以下在 Terminal 先切換到此工具目錄。若只訂閱沒資料，可再啟用按需唯讀 `latestQuotas` 請求：
 
 ```zsh
-../../work/ecoflow-probe-runtime/bin/python probe.py cloud --seconds 600 --request-snapshot
+../../.agents/work/ecoflow-probe-runtime/bin/python probe.py cloud --seconds 600 --request-snapshot
 ```
 
 針對「打開 App 才有推送」的對照測試，使用主選單 6，或：
 
 ```zsh
-../../work/ecoflow-probe-runtime/bin/python probe.py cloud --seconds 600 --request-snapshot --request-format protobuf
+../../.agents/work/ecoflow-probe-runtime/bin/python probe.py cloud --seconds 600 --request-snapshot --request-format protobuf
 ```
 
 既有純訂閱實測時間：17:22:35 訂閱成功，17:23:19 才開始出現指標，17:25:37 最後一次收到指標；使用者回報中途打開了手機設備頁。這支持 App 觸發暫時上報的假設，尚未證明固定租期或具體觸發指令。
 
 工具只發布到當前 SN 的 `/thing/property/get`，不具備任意 topic 或 `set` 控制入口。讀回的 snapshot 可能是雲端快取，與即時 property 推送分開記錄；僅取得快取不能當作持續監控成功。
 
-按需判斷依據為主要指標組：電量、AC 輸入、AC 輸出、AC 接入旗標。電量等同組候選欄位只要有一個仍新鮮，就不因另一個舊欄位觸發；從未上報的可選欄位不觸發。已收到的重要組若過期（預設 120 秒）則嘗試 GET。`--read-cooldown` 是請求後等待回覆的時間，預設 30 秒，並非固定輪詢；資料正常時完全不發送。快取回覆不會刷新即時欄位的時間。
+本工具與 exporter 共用專案根目錄的 [recovery.py](../../recovery.py)，請保留原目錄結構。電量接受顯示封包、BMS 與 CMS 心跳中 0–100% 的讀數。AC 旗標只接受 0／1。同組任一候選有效且新鮮即可。AC 輸入和輸出功率若從未上報，不觸發補讀。預設接收超過 120 秒才算過期，`--read-cooldown` 預設 30 秒。快取回覆不會刷新即時欄位的時間。
 
 已有官方海外區 Key 才測對應區域，不要盲目跨區反覆登入：
 
 ```zsh
-../../work/ecoflow-probe-runtime/bin/python probe.py official --host api.ecoflow.com
+../../.agents/work/ecoflow-probe-runtime/bin/python probe.py official --host api.ecoflow.com
 ```
 
 ## 結果與故障定位
 
-雲端測試結果保存到 `results/cloud-*.jsonl`，權限 0600。結果檔只保存白名單指標、接收時間、封包種類與階段結果；不包含帳密、token、MQTT 密碼、完整 SN、User ID 或原始封包。結果目錄與本機 profile 已由根目錄 `.gitignore` 排除，不應上傳到公開倉庫。
+雲端測試結果預設保存在專案根目錄下的 `.agents/probe/results/cloud-*.jsonl`，權限 0600。若新目錄沒有結果，摘要工具會讀取舊版的 `results/`。結果檔只保存白名單指標、接收時間、封包種類與階段結果；不包含帳密、token、MQTT 密碼、完整 SN、User ID 或原始封包。結果目錄與本機 profile 已由根目錄 `.gitignore` 排除，不應上傳到公開倉庫。
 
 - `/auth/login` 失敗：先核對手機號＋App 密碼；本工具不重試登入，不處理短信／圖形驗證。
 - `/iot-auth/app/certification` 失敗：代表 App 憑證路徑尚未打通；不能據此認定設備本身不支援採集。
@@ -83,7 +83,7 @@ macOS 可能要求解鎖或允許 Python 存取鑰匙圈。若取消／拒絕，
 
 本工具的第一版遇 MQTT 斷線會停止，沒有長期服務的自動重連／憑證刷新；適合短時間驗證。
 
-2026-10-24 修正：首次國行實測已通過 App 登入與 MQTT 憑證取得，但 broker 在 CONNECT 階段回覆 Not authorized。已將 client ID 從上游未使用的長格式 helper，改為上游登入流程真正使用的 `ANDROID_<32位隨機十六進位>_<UserID>`；未改動帳號登入、broker 或 MQTT 憑證用法。是否能解決這台設備的連線拒絕，仍待重試確認。結果增加 reason 與 auth_profile，方便辨識新版測試。
+2026-10-24 修正：首次國行實測已通過 App 登入與 MQTT 憑證取得，但 broker 在 CONNECT 階段回覆 Not authorized。已將 client ID 從上游未使用的長格式 helper，改為上游登入流程真正使用的 `ANDROID_<32位隨機十六進位>_<UserID>`；未改動帳號登入、broker 或 MQTT 憑證用法。後續曾成功訂閱並取得即時資料。結果增加 reason 與 auth_profile，方便辨識新版測試。
 
 ## 來源與授權
 
