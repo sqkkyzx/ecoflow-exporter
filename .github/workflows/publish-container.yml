@@ -94,7 +94,16 @@ jobs:
             id=$(docker run -d --pull=always --platform "$platform" -p 127.0.0.1::9098 "$IMAGE")
             trap 'docker logs "$id" && docker rm -f "$id"' EXIT
             url="http://$(docker port "$id" 9098/tcp)"
-            curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "$url/healthz" | grep -Fx ok
+            # Docker can accept and reset a connection before Python starts listening.
+            deadline=$((SECONDS + 45))
+            until curl -fs --max-time 3 "$url/healthz" | grep -Fx ok; do
+              test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+              if (( SECONDS >= deadline )); then
+                echo "$platform did not become healthy in time" >&2
+                exit 1
+              fi
+              sleep 1
+            done
             curl -fsS "$url/metrics" | grep -Fx 'ecoflow_exporter_sessions 0'
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/readyz")" = 503
             test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/probe")" = 400
