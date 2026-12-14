@@ -12,8 +12,8 @@ from typing import Callable
 from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
-from recovery import (AC_FLAG_KEYS, AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS,
-                      finite_number as _number, valid_flag, valid_soc)
+from recovery import (AC_FLAG_KEYS, AC_INPUT_KEYS, AC_OUTPUT_ENERGY_KEY, AC_OUTPUT_KEYS, SOC_KEYS,
+                      finite_number as _number, valid_energy_wh, valid_flag, valid_soc)
 
 
 def _output_power(value) -> float | None:
@@ -39,6 +39,8 @@ DEVICE_METRICS = (
     MetricSpec("ac_input_power_watts", "AC input power in watts.", AC_INPUT_KEYS),
     MetricSpec("ac_output_power_watts", "Absolute AC output power in watts.",
                AC_OUTPUT_KEYS, _output_power),
+    MetricSpec("ac_output_energy_wh", "Device-reported cumulative AC output energy in watt-hours.",
+               (AC_OUTPUT_ENERGY_KEY,), valid_energy_wh),
     MetricSpec("total_input_power_watts", "Total input power in watts.", ("pow_in_sum_w",)),
     MetricSpec("total_output_power_watts", "Absolute total output power in watts.",
                ("pow_out_sum_w",), _output_power),

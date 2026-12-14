@@ -12,7 +12,9 @@ RIVER 3 UPS → EcoFlow 云端 MQTT → exporter :9098/probe ← vmagent → Vic
                                                          vmalert / Grafana
 ```
 
-**v0.3.0 新增采集诊断。** 如果 `/probe` 返回 HTTP 200 却没有电量数据，先查看 [`ecoflow_collection_state`](#采集诊断)。它能区分正在登录、订阅被拒、等待设备上报和核心字段已过期等状态。从 v0.2.0 升级时可沿用现有抓取配置、标签和告警。
+**v0.4.0 新增 [AC 输出累计电量](#ac-输出累计电量)。** 这项读数显示设备向 AC 负载提供的电量。从 v0.3.0 升级时可沿用现有抓取配置、标签和告警规则。
+
+**采集诊断。** 如果 `/probe` 返回 HTTP 200 却没有电池电量数据，先查看 [`ecoflow_collection_state`](#采集诊断)。它能区分正在登录、订阅被拒、等待设备上报和核心字段已过期等状态。
 
 **短暂的 AC 中断。** 即使每 15 秒抓取一次，且前后两次都显示 AC 已接入，只要期间收到连续有效的 `1 → 0 → 1`，下次抓取时就能看到一次断开、一次恢复，以及最近一次中断的时长。可选用 [8 条告警规则](examples/ALERTS.md) 和 [Grafana 仪表盘](examples/GRAFANA.md)。
 
@@ -20,7 +22,7 @@ RIVER 3 UPS → EcoFlow 云端 MQTT → exporter :9098/probe ← vmagent → Vic
 
 ## 1. 选择 HTTP 或 HTTPS
 
-**自 v0.2.0 起支持 Basic Auth 和原生 HTTPS。** `/probe` 通过 `Authorization` 请求头接收 EcoFlow 账号和密码，默认拒绝在 URL 中传递账号和密码。v0.1.1 不支持这一格式。以下两种方式都使用已发布的 `v0.3.0` 镜像，支持 Linux AMD64 和 ARM64。请在包含 [compose.yaml](compose.yaml) 的目录中选择一种方式部署。如需持久化，将 `EXPORTER_IMAGE` 和 `EXPORTER_TLS_ENABLED` 的值写入 `.env`。
+**自 v0.2.0 起支持 Basic Auth 和原生 HTTPS。** `/probe` 通过 `Authorization` 请求头接收 EcoFlow 账号和密码，默认拒绝在 URL 中传递账号和密码。v0.1.1 不支持这一格式。以下两种方式都使用已发布的 `v0.4.0` 镜像，支持 Linux AMD64 和 ARM64。请在包含 [compose.yaml](compose.yaml) 的目录中选择一种方式部署。如需持久化，将 `EXPORTER_IMAGE` 和 `EXPORTER_TLS_ENABLED` 的值写入 `.env`。
 
 [Compose](compose.yaml) 默认使用 HTTP。在 `.env` 中设置 `EXPORTER_TLS_ENABLED=false` 可完全关闭 TLS，设为 `true` 则在同一端口启用 HTTPS。修改后执行 `docker compose up -d` 重建服务。Exporter 不会根据来源地址或网段自动选择协议。**HTTP 不会加密 Basic Auth 传递的账号和密码。** 使用 VPN 时，请确认整个抓取链路都受到保护。
 
@@ -29,7 +31,7 @@ RIVER 3 UPS → EcoFlow 云端 MQTT → exporter :9098/probe ← vmagent → Vic
 在项目根目录执行以下命令。如需自定义端口或绑定地址，可在部署目录的 `.env` 中配置，参见 [.env.example](.env.example)。该文件无需填写 EcoFlow 账号、密码或 SN。
 
 ```sh
-export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0
+export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0
 export EXPORTER_TLS_ENABLED=false
 docker compose config --quiet
 docker compose up -d --wait
@@ -52,7 +54,7 @@ Exporter 在 `9098` 端口直接提供 HTTPS，无需反向代理。`/probe`、`
 **用一条 Docker 命令生成自签名证书。** 如果已有 PEM 格式的证书链（服务器证书在前）及对应的无密码私钥，可直接放到以下位置，跳过生成步骤。
 
 ```sh
-docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exporter-tls" ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0 --generate-tls
+docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exporter-tls" ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0 --generate-tls
 ```
 
 [证书生成工具](scripts/generate_tls.py) 会创建 `secrets/exporter-tls/tls.crt` 和 `tls.key`，并输出 SHA-256 指纹和到期日期。默认证书的 SAN 为 `DNS:ecoflow-exporter`，有效期为 365 天，私钥权限为 `0600`。工具不会覆盖已有文件，容器重启时也不会重新生成证书。首次生成时可用 `--server-name ups.example.internal` 或 `--server-name 192.0.2.10` 指定一个 DNS 名称或 IP。
@@ -62,7 +64,7 @@ docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exp
 **启动并验证。** 以下命令使用默认名称、地址和端口。如果修改了 SAN，请同步设置 `EXPORTER_TLS_SERVER_NAME` 供容器健康检查使用。
 
 ```sh
-export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0
+export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0
 export EXPORTER_TLS_ENABLED=true
 docker compose config --quiet
 docker compose up -d --wait
@@ -146,7 +148,7 @@ basic_auth:
 ### 可选告警和仪表盘
 
 - [告警规则](examples/vmalert.yml) 涵盖 AC 未接入、短暂中断、两级低电量、MQTT 失联、数据缺失或过期、抓取失败和目标消失。默认抓取和评估间隔均为 15 秒。请先按[告警说明](examples/ALERTS.md) 核对设备别名，目标消失规则默认检查 `home-ups`。
-- [Grafana 仪表盘](examples/grafana.json) 可按设备查看电量、功率、AC 事件和采集状态。详见[导入说明](examples/GRAFANA.md)。
+- [Grafana 仪表盘](examples/grafana.json) 可按设备查看电池电量、功率、AC 输出累计电量、AC 事件和采集状态。详见[导入说明](examples/GRAFANA.md)。
 - 两份示例均独立于 exporter。部署 exporter 不会安装规则、修改仪表盘或推送通知。
 
 ### AC 事件的计算方式
@@ -193,7 +195,7 @@ basic_auth:
 
 | `/probe` 指标 | 含义 |
 |---|---|
-| `ecoflow_last_success_timestamp_seconds` | 最近一次收到有效电量或 AC 更新，且两项都未过期时的本机接收时间。从未成功时省略。功率更新、缓存和补读回复不会刷新该时间 |
+| `ecoflow_last_success_timestamp_seconds` | 最近一次收到有效电量或 AC 更新，且两项都未过期时的本机接收时间。从未成功时省略。仅更新功率或累计电量、收到缓存或补读回复都不会刷新该时间 |
 | `ecoflow_consecutive_failures` | 后台登录、获取凭据、连接或订阅失败以及连接中断的连续次数。核心数据恢复后归零。数据过期本身不增加计数 |
 | `ecoflow_last_failure_timestamp_seconds{reason="…"}` | 最近一次后台失败的时间和原因。重试期间或恢复后仍可查看 |
 | `ecoflow_mqtt_last_rejection_code{operation="…"}` | 最近一次被拒绝时的 MQTT 返回码。`connect` 表示连接，`property` 表示实时上报订阅，`get_reply` 表示补读回复订阅。只列出被拒绝的项目，没有可用返回码时省略 |
@@ -211,6 +213,7 @@ basic_auth:
 |---|---|
 | `ecoflow_battery_soc_percent`、`ecoflow_ac_connected` | 电量百分比、原生 AC 接入标志（1 表示已接入，0 表示未接入） |
 | `ecoflow_ac_input_power_watts`、`ecoflow_ac_output_power_watts` | AC 输入、输出功率，输出取绝对值 |
+| `ecoflow_ac_output_energy_wh` | 设备上报的 AC 输出累计电量，单位为瓦时（Wh） |
 | `ecoflow_total_input_power_watts`、`ecoflow_total_output_power_watts`、`ecoflow_solar_input_power_watts` | 总输入、总输出和太阳能输入功率 |
 | `ecoflow_metric_available`、`ecoflow_metric_age_seconds`、`ecoflow_metric_last_received_timestamp_seconds` | 通过 `metric` 标签区分各字段的可用性、距上次接收的时间间隔和上次接收时间 |
 | `ecoflow_login_success`、`ecoflow_mqtt_connected`、`ecoflow_mqtt_subscribed` | 依次定位登录、MQTT 连接和订阅阶段的问题 |
@@ -221,6 +224,22 @@ basic_auth:
 订阅成功后，如果电量缺失或超出 0–100% 且没有其他有效电量来源，或者 AC 标志缺失或不为 0／1，就按 `no_data` 补读。如果电量、AC 标志或曾经收到的 AC 输入／输出功率超过有效期，则按 `stale_data` 补读。同一组中只要有有效且未过期的读数，就无需补读。默认情况下，收到数据后满 120 秒仍然有效，超过 120 秒才算过期。
 
 补读只发送只读的 Protobuf GET 请求。每次尝试后默认至少等待 30 秒，数据正常时不会定期轮询。MQTT 保留消息、云端快照和 `get_reply` 不会刷新实时数据。断线后清除旧会话的读数并重连，授权失败时限制重试频率。
+
+### AC 输出累计电量
+
+Exporter 只读取[显示统计列表](vendor/ef_river3.proto)中明确带有数值的 `STATISTICS_OBJECT_AC_OUT_ENERGY`（类型 2）。[两台 R655 实测](VALIDATION.md)表明，每增加 1 约为 1 Wh。累计起点和重置条件尚未确认，因此使用 Gauge，读数回落时原样显示。这个值表示 AC 端向负载输出的累计电量，不能直接当作所选时段用电量、市电输入电量或 UPS 自身损耗。
+
+使用即时查询将最新读数换算为度（kWh），另可单独检查可用性。
+
+```promql
+ecoflow_ac_output_energy_wh{job="ecoflow"} / 1000
+```
+
+```promql
+ecoflow_metric_available{job="ecoflow",metric="ac_output_energy_wh"}
+```
+
+该字段独立计算新鲜度。缺失或过期不会触发补读，也不影响 `probe_success`。如果自定义告警匹配了所有 `ecoflow_metric_available` 序列，请限定需要监测的字段。
 
 ### 全局配置
 

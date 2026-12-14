@@ -58,6 +58,39 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(value(rows, "ecoflow_metric_age_seconds", metric="ac_connected"), 200)
         self.assertEqual(value(rows, "ecoflow_battery_soc_percent"), 79)
 
+    def test_device_energy_is_a_gauge_with_its_own_availability_and_age(self):
+        metric = "ac_output_energy_wh"
+        self.add("ac_output_energy_wh", 1234, 910)
+        self.add("pow_get_ac_out", -65, 999)
+        body, rows = samples(self.state)
+        self.assertIn("# TYPE ecoflow_ac_output_energy_wh gauge", body)
+        self.assertEqual(value(rows, "ecoflow_" + metric), 1234)
+        self.assertEqual(value(rows, "ecoflow_metric_available", metric=metric), 1)
+        self.assertEqual(value(rows, "ecoflow_metric_last_received_timestamp_seconds", metric=metric), 910)
+        self.assertEqual(value(rows, "ecoflow_metric_age_seconds", metric=metric), 90)
+        self.state["now"] = 1031
+        _, rows = samples(self.state)
+        self.assertIsNone(value(rows, "ecoflow_" + metric))
+        self.assertEqual(value(rows, "ecoflow_metric_available", metric=metric), 0)
+        self.assertEqual(value(rows, "ecoflow_metric_age_seconds", metric=metric), 121)
+        self.assertEqual(value(rows, "ecoflow_ac_output_power_watts"), 65)
+
+    def test_energy_alone_is_telemetry_but_does_not_establish_ac_status(self):
+        self.add("ac_output_energy_wh", 0)
+        _, rows = samples(self.state)
+        self.assertEqual(value(rows, "ecoflow_telemetry_available"), 1)
+        self.assertEqual(value(rows, "ecoflow_collection_state", state="incomplete_data"), 1)
+        self.assertIsNone(value(rows, "ecoflow_ac_connected"))
+
+    def test_invalid_energy_is_unavailable_and_never_filled_from_power(self):
+        self.add("pow_get_ac_out", -140)
+        for bad in (None, -1, True, 1.5, 2**32, float("nan"), "999"):
+            with self.subTest(bad=bad):
+                self.add("ac_output_energy_wh", bad)
+                _, rows = samples(self.state)
+                self.assertIsNone(value(rows, "ecoflow_ac_output_energy_wh"))
+                self.assertEqual(value(rows, "ecoflow_metric_available", metric="ac_output_energy_wh"), 0)
+
     def test_no_values_are_exported_without_transport_and_subscription(self):
         self.add("cms_batt_soc", 79)
         for flag in ("connected", "subscribed"):

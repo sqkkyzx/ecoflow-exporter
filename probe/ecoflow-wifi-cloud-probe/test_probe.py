@@ -64,6 +64,24 @@ class ProbeTests(unittest.TestCase):
         packet.header.add(cmd_func=32, cmd_id=2, pdata=heartbeat.SerializeToString())
         self.assertEqual(probe.decode_message(packet.SerializeToString())[0]["cms_batt_soc"], 0)
 
+    def test_native_energy_survives_decoding_and_ages_without_triggering_reads(self):
+        message = pb.River3DisplayPropertyUpload()
+        item = message.display_statistics_sum.list_info.add(
+            statistics_object=pb.STATISTICS_OBJECT_AC_OUT_ENERGY, statistics_content=0)
+        state = probe.Telemetry()
+        state.update(probe.decode_message(base64.b64encode(self.packet(message, xor=True)))[0], 0)
+        snapshot = state.snapshot(1, True, 120)
+        self.assertIn("AC 輸出累計電量：0 Wh", probe.format_event("snapshot", snapshot))
+        self.assertEqual(probe.ReadRecovery().request_reason(1, snapshot), "no_data")
+
+        item.ClearField("statistics_content")
+        message.cms_batt_soc = 75
+        message.plug_in_info_ac_charger_flag = 1
+        state.update(probe.decode_message(self.packet(message))[0], 121)
+        snapshot = state.snapshot(121, True, 120)
+        self.assertTrue(snapshot["fields"]["ac_output_energy_wh"]["stale"])
+        self.assertIsNone(probe.ReadRecovery().request_reason(121, snapshot))
+
     def test_cms_heartbeat_preserves_present_soc_and_merges_display_fields(self):
         for soc in (None, 0, 12.5):
             with self.subTest(soc=soc):

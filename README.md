@@ -12,7 +12,9 @@ RIVER 3 UPS → EcoFlow MQTT cloud → exporter :9098/probe ← vmagent → Vict
                                                             vmalert / Grafana
 ```
 
-**New in v0.3.0.** If `/probe` returns HTTP 200 but the battery reading is missing, check [`ecoflow_collection_state`](#collection-diagnostics). It distinguishes login in progress, rejected subscriptions, missing reports and stale readings. Existing v0.2.0 scrape settings, labels and alerts still work.
+**New in v0.4.0.** The [AC output energy reading](#ac-output-energy) shows how much energy the device has delivered to AC loads. Existing v0.3.0 scrape settings, labels and alert rules still work.
+
+**Troubleshooting.** If `/probe` returns HTTP 200 but the battery reading is missing, check [`ecoflow_collection_state`](#collection-diagnostics). It distinguishes login in progress, rejected subscriptions, missing reports and stale readings.
 
 **Brief AC interruptions.** Both ends of a 15-second scrape interval can show AC connected. If the exporter receives a continuous sequence of valid `1 → 0 → 1` reports in between, the next scrape shows one interruption, one restoration and the duration. The repository includes [eight optional alert rules](examples/ALERTS.md) and a [Grafana dashboard](examples/GRAFANA.md).
 
@@ -20,7 +22,7 @@ RIVER 3 UPS → EcoFlow MQTT cloud → exporter :9098/probe ← vmagent → Vict
 
 ## 1. Choose HTTP or HTTPS
 
-Since v0.2.0, `/probe` accepts EcoFlow credentials in the HTTP Basic `Authorization` header and rejects URL credentials by default. Version v0.1.1 used a different format. Both examples below use the published `v0.3.0` image for Linux AMD64 and ARM64. Run one of them from the directory containing [compose.yaml](compose.yaml). To keep your choice across shell sessions, put the values of `EXPORTER_IMAGE` and `EXPORTER_TLS_ENABLED` in `.env`.
+Since v0.2.0, `/probe` accepts EcoFlow credentials in the HTTP Basic `Authorization` header and rejects URL credentials by default. Version v0.1.1 used a different format. Both examples below use the published `v0.4.0` image for Linux AMD64 and ARM64. Run one of them from the directory containing [compose.yaml](compose.yaml). To keep your choice across shell sessions, put the values of `EXPORTER_IMAGE` and `EXPORTER_TLS_ENABLED` in `.env`.
 
 [Compose](compose.yaml) defaults to HTTP. In `.env`, set `EXPORTER_TLS_ENABLED=false` to disable TLS or `true` to serve HTTPS on the same port. Run `docker compose up -d` after changing the setting. The exporter never chooses a protocol based on the client's IP address or subnet. **HTTP leaves Basic Auth credentials unencrypted.** If you use a VPN, check that it protects the entire scrape path.
 
@@ -29,7 +31,7 @@ Since v0.2.0, `/probe` accepts EcoFlow credentials in the HTTP Basic `Authorizat
 To change the host address or port, edit `.env` using [.env.example](.env.example) as a reference. The exporter needs no EcoFlow credentials or serial numbers in this file.
 
 ```sh
-export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0
+export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0
 export EXPORTER_TLS_ENABLED=false
 docker compose config --quiet
 docker compose up -d --wait
@@ -52,7 +54,7 @@ The exporter can serve HTTPS on `9098` without a reverse proxy. The same setting
 **Generate a self-signed certificate with Docker.** If you have a PEM certificate chain with the server certificate first and a matching unencrypted private key, place them at the paths below and skip this command.
 
 ```sh
-docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exporter-tls" ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0 --generate-tls
+docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exporter-tls" ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0 --generate-tls
 ```
 
 The [generator](scripts/generate_tls.py) writes `secrets/exporter-tls/tls.crt` and `tls.key` and prints the SHA-256 fingerprint and expiration date. The default subject alternative name (SAN) is `DNS:ecoflow-exporter`. The certificate lasts 365 days and the key has mode `0600`. The generator refuses to overwrite files. Restarts preserve the existing pair. To use a different DNS name or IP, append `--server-name ups.example.internal` or `--server-name 192.0.2.10` when generating the certificate.
@@ -62,7 +64,7 @@ The one-off container runs as root to write to the mounted directory. It assigns
 **Start and verify HTTPS.** These commands assume the default name, address and port. If you changed the SAN, set `EXPORTER_TLS_SERVER_NAME` to match it for the container health check.
 
 ```sh
-export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.3.0
+export EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.4.0
 export EXPORTER_TLS_ENABLED=true
 docker compose config --quiet
 docker compose up -d --wait
@@ -146,7 +148,7 @@ The first scrape may return HTTP 200 while the exporter is still logging in or s
 ### Optional alerts and dashboard
 
 - The [alert rules](examples/vmalert.yml) cover disconnected AC, brief interruptions, two battery thresholds, lost MQTT connectivity, missing or stale data, scrape failures and missing targets. They assume 15-second scrape and evaluation intervals. The missing-target rule checks `home-ups` by default. Review the [alert guide](examples/ALERTS.md) before enabling it.
-- The [Grafana dashboard](examples/grafana.json) shows charge, power, AC events and collection health per device. See the [import guide](examples/GRAFANA.md).
+- The [Grafana dashboard](examples/grafana.json) shows battery charge, power, AC output energy, AC events and collection health per device. See the [import guide](examples/GRAFANA.md).
 - Both examples are independent of the exporter. Deploying it leaves your rules, dashboards and notification settings untouched.
 
 ### How AC events are counted
@@ -193,7 +195,7 @@ Each `/probe` response contains a single `ecoflow_collection_state{state="…"} 
 
 | `/probe` metric | Meaning |
 |---|---|
-| `ecoflow_last_success_timestamp_seconds` | Local receipt time of the latest valid charge or AC update with both readings fresh. Omitted until the first success. Power-only updates, cached messages and read replies cannot advance it |
+| `ecoflow_last_success_timestamp_seconds` | Local receipt time of the latest valid charge or AC update with both readings fresh. Omitted until the first success. Updates limited to power or energy, cached messages and read replies cannot advance it |
 | `ecoflow_consecutive_failures` | Consecutive background failures during login, credential retrieval, connection or subscription, including disconnects. Resets when fresh core readings return. Staleness alone does not increment it |
 | `ecoflow_last_failure_timestamp_seconds{reason="…"}` | Time and reason for the latest background failure, retained during retries and after recovery |
 | `ecoflow_mqtt_last_rejection_code{operation="…"}` | Latest MQTT rejection codes. `connect` identifies the connection, `property` the live telemetry subscription and `get_reply` the read-reply subscription. Only rejected operations with a code appear |
@@ -211,6 +213,7 @@ The `device` label comes from `device_name` and defaults to `river3`. Each field
 |---|---|
 | `ecoflow_battery_soc_percent`, `ecoflow_ac_connected` | Battery state of charge in percent and the native AC connection flag (1 connected, 0 disconnected) |
 | `ecoflow_ac_input_power_watts`, `ecoflow_ac_output_power_watts` | AC input and output power, with output reported as an absolute value |
+| `ecoflow_ac_output_energy_wh` | Device-reported cumulative energy delivered to AC loads in watt-hours (Wh) |
 | `ecoflow_total_input_power_watts`, `ecoflow_total_output_power_watts`, `ecoflow_solar_input_power_watts` | Total input, absolute total output and solar input power |
 | `ecoflow_metric_available`, `ecoflow_metric_age_seconds`, `ecoflow_metric_last_received_timestamp_seconds` | Availability, age and last receipt time per field, identified by `metric` |
 | `ecoflow_login_success`, `ecoflow_mqtt_connected`, `ecoflow_mqtt_subscribed` | App login, MQTT connection and subscription status |
@@ -221,6 +224,22 @@ The `device` label comes from `device_name` and defaults to `river3`. Each field
 After subscribing, the exporter requests a read for `no_data` when it has no valid charge in the 0–100% range or the AC flag is missing or neither 0 nor 1. It requests a read for `stale_data` when charge, the AC flag or previously reported AC input or output power has expired. A fresh valid source satisfies its group. Power fields that have never appeared do not trigger reads. By default, a reading remains valid at exactly 120 seconds and expires after that.
 
 The exporter sends only read-only Protobuf GET requests, with a default cooldown of 30 seconds after each attempt. There is no periodic polling while data is fresh. Retained messages, cloud snapshots and `get_reply` cannot refresh live readings. Disconnects clear old readings and trigger a reconnect. Authentication retries are rate-limited.
+
+### AC output energy
+
+The exporter reads the [display statistics](vendor/ef_river3.proto) item `STATISTICS_OBJECT_AC_OUT_ENERGY` (2) only when its value is present. Two R655 devices showed approximately 1 Wh per step in [testing](VALIDATION.md). The start date and reset behavior are unknown. The gauge follows the device even when the reading drops. It does not measure energy used during the selected time range, grid consumption or UPS losses.
+
+To display the latest reading in kWh, use an instant query. Check availability separately.
+
+```promql
+ecoflow_ac_output_energy_wh{job="ecoflow"} / 1000
+```
+
+```promql
+ecoflow_metric_available{job="ecoflow",metric="ac_output_energy_wh"}
+```
+
+This field ages independently. A missing or stale reading never triggers a read request or affects `probe_success`. If your own alerts match every `ecoflow_metric_available` series, limit them to the fields you require.
 
 ### Global settings
 

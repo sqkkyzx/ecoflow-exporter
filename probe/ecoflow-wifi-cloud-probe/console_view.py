@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import math
 
-from shared import (AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS, finite_number as _number,
-                    valid_flag, valid_soc)
+from shared import (AC_INPUT_KEYS, AC_OUTPUT_ENERGY_KEY, AC_OUTPUT_KEYS, SOC_KEYS,
+                    finite_number as _number, valid_energy_wh, valid_flag, valid_soc)
 
 
 def _display_number(value: float) -> str:
@@ -56,6 +56,16 @@ def _metric(label: str, unit: str, entry: dict | None, *, connected: bool, cache
         value = abs(value)
     return (f"{label}：{_display_number(value)}{unit}"
             f"（{_field_age(entry, connected=connected, cached=cached)}）")
+
+
+def _readings(fields: dict, *, connected: bool, cached: bool) -> str:
+    kwargs = {"connected": connected, "cached": cached}
+    return "｜".join([
+        _metric("電量", "%", _field(fields, SOC_KEYS, valid_soc), **kwargs),
+        _metric("AC 輸入", " W", _field(fields, AC_INPUT_KEYS), **kwargs),
+        _metric("AC 輸出", " W", _field(fields, AC_OUTPUT_KEYS), absolute=True, **kwargs),
+        _metric("AC 輸出累計電量", " Wh", _field(fields, (AC_OUTPUT_ENERGY_KEY,), valid_energy_wh), **kwargs),
+    ])
 
 
 def _safe_code(data: dict) -> int | None:
@@ -110,12 +120,7 @@ def format_event(event: str, data: dict) -> str | None:
             return None
         fields = {name: {"value": value, "age_seconds": 0, "cached": True}
                   for name, value in values.items()}
-        kwargs = {"connected": True, "cached": True}
-        return "收到讀取回覆（設備採樣時間未確認）：" + "｜".join([
-            _metric("電量", "%", _field(fields, SOC_KEYS, valid_soc), **kwargs),
-            _metric("AC 輸入", " W", _field(fields, AC_INPUT_KEYS), **kwargs),
-            _metric("AC 輸出", " W", _field(fields, AC_OUTPUT_KEYS), absolute=True, **kwargs),
-        ])
+        return "收到讀取回覆（設備採樣時間未確認）：" + _readings(fields, connected=True, cached=True)
     if event == "decode_error":
         return "有一筆訊息未能解析；仍繼續接收。"
     if event == "summary":
@@ -137,11 +142,6 @@ def format_event(event: str, data: dict) -> str | None:
     age = data.get("last_telemetry_receive_age_seconds")
     header = status + (f"；最近指標於{_age(age)}。" if _number(age) is not None else "；尚未收到非快取指標。")
     kwargs = {"connected": connected, "cached": cached}
-    metrics = [
-        _metric("電量", "%", _field(fields, SOC_KEYS, valid_soc), **kwargs),
-        _metric("AC 輸入", " W", _field(fields, AC_INPUT_KEYS), **kwargs),
-        _metric("AC 輸出", " W", _field(fields, AC_OUTPUT_KEYS), absolute=True, **kwargs),
-    ]
     entry = fields.get("plug_in_info_ac_charger_flag")
     raw_flag = entry.get("value") if isinstance(entry, dict) else None
     if valid_flag(raw_flag) is not None:
@@ -152,4 +152,4 @@ def format_event(event: str, data: dict) -> str | None:
     else:
         flag = "AC 連接旗標：尚未收到有效值。"
     flag += "尚未實機斷電驗證，不能保證市電正常。"
-    return "\n".join([header, "｜".join(metrics), flag])
+    return "\n".join([header, _readings(fields, **kwargs), flag])

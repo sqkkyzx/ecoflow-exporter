@@ -24,7 +24,7 @@ python -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py' -v
 |---|---|
 | [test_config.py](../test_config.py) | 服務設定和設備參數分離、區域、別名、密碼空白與錯誤遮蔽 |
 | [test_diagnostics.py](../test_diagnostics.py) | 登入、憑據取得、MQTT 連線、訂閱拒絕、提早上報、資料新鮮度、失敗次數與版本資訊 |
-| [test_protocol.py](../test_protocol.py) | CMS 巢狀電量、明確的零、混合封包衝突、缺值不刷新 |
+| [test_protocol.py](../test_protocol.py) | CMS 巢狀電量、AC 輸出累計電量統計項、明確的零、混合封包衝突、缺值不刷新 |
 | [test_exporter.py](../test_exporter.py) | 設定與遮蔽、TLS 與授權錯誤、HTTP、重連、補讀、120 秒邊界與單次快照 |
 | [test_ac_events.py](../test_ac_events.py) | 7 秒中斷、去重、首次讀數、快取、過期、斷線、時鐘回撥、跨設備隔離與 TTL 回收 |
 | [test_metrics.py](../test_metrics.py) | 有效來源、可用性、數值省略、單位和標籤 |

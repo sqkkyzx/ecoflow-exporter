@@ -6,6 +6,7 @@ SOC_KEYS = ("cms_batt_soc", "bms_batt_soc", "bms_heartbeat_display_soc", "bms_he
 AC_FLAG_KEYS = ("plug_in_info_ac_charger_flag",)
 AC_INPUT_KEYS = ("pow_get_ac_in",)
 AC_OUTPUT_KEYS = ("pow_get_ac_out", "pow_get_ac")
+AC_OUTPUT_ENERGY_KEY = "ac_output_energy_wh"
 
 
 def finite_number(value) -> float | None:
@@ -28,7 +29,15 @@ def valid_flag(value) -> float | None:
     return number if number in (0, 1) else None
 
 
+def valid_energy_wh(value) -> float | None:
+    """The display statistics record carries an optional uint32."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 2**32:
+        return None
+    return float(value)
+
+
 # Never-reported power groups are optional across firmware versions.
+# Energy statistics are passive, even if a previously seen reading expires.
 READ_GROUPS = (
     (SOC_KEYS, valid_soc, True),
     (AC_FLAG_KEYS, valid_flag, True),

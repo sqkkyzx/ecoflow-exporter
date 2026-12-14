@@ -13,7 +13,7 @@ import uuid
 
 from google.protobuf.json_format import MessageToDict
 
-from recovery import merge_packet_fields
+from recovery import AC_OUTPUT_ENERGY_KEY, merge_packet_fields
 from vendor import ef_river3_pb2 as pb
 
 
@@ -91,6 +91,16 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
             message.ParseFromString(pdata)
         except Exception:
             continue
+        if kind is pb.River3DisplayPropertyUpload and message.HasField("display_statistics_sum"):
+            # A record may name an output without supplying a reading. Only
+            # accept the native value here, never a similarly named JSON key.
+            for item in message.display_statistics_sum.list_info:
+                if (item.HasField("statistics_object")
+                        and item.statistics_object == pb.STATISTICS_OBJECT_AC_OUT_ENERGY
+                        and item.HasField("statistics_content")):
+                    merged[AC_OUTPUT_ENERGY_KEY] = item.statistics_content
+            # Skip expanding the entire repeated list into the scalar field map.
+            message.ClearField("display_statistics_sum")
         decoded = MessageToDict(message, preserving_proto_field_name=True)
         if kind is pb.River3CMSHeartBeatReport:
             # Only present status fields survive MessageToDict, including 0% SOC.

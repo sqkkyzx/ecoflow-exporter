@@ -289,15 +289,25 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(api.calls, 1)
         self.assertEqual(get("/healthz")[0], 200)
         self.assertEqual(get("/readyz")[0], 503)
-        self.assertNotIn(b"probe_success", get("/metrics")[1])
         self.assertEqual(get("/probe?sn=R654TEST5678")[0], 200)
         first, second = [entry.collector for entry in pool.sessions.values()]
+        stats = pb.River3DisplayStatisticsRecordList()
+        stats.list_info.add(statistics_object=pb.STATISTICS_OBJECT_AC_OUT_ENERGY, statistics_content=321)
         with first.lock:
             first.connected = first.subscribed = True
-            first.receive(packet(cms_batt_soc=80, plug_in_info_ac_charger_flag=1))
+            first.receive(packet(cms_batt_soc=80, plug_in_info_ac_charger_flag=1, display_statistics_sum=stats))
         self.assertEqual(get("/readyz")[0], 200)
-        self.assertIn(b'probe_success{device="river3"} 1.0', get("/probe?sn=R655TEST1234")[1])
-        self.assertIn(b'probe_success{device="river3"} 0.0', get("/probe?sn=R654TEST5678")[1])
+        first_body = get("/probe?sn=R655TEST1234")[1]
+        second_body = get("/probe?sn=R654TEST5678")[1]
+        self.assertIn(b'probe_success{device="river3"} 1.0', first_body)
+        self.assertIn(b'probe_success{device="river3"} 0.0', second_body)
+        self.assertIn(b"# TYPE ecoflow_ac_output_energy_wh gauge", first_body)
+        self.assertIn(b'ecoflow_ac_output_energy_wh{device="river3"} 321.0\n', first_body)
+        self.assertNotIn(b"ecoflow_ac_output_energy_wh{", second_body)
+        pool_body = get("/metrics")[1]
+        self.assertIn(b"ecoflow_exporter_sessions 2\n", pool_body)
+        self.assertNotIn(b"probe_success", pool_body)
+        self.assertNotIn(b"ecoflow_ac_output_energy_wh", pool_body)
         first._reset_connection()
         self.assertEqual(get("/readyz")[0], 503)
         with second.lock:

@@ -25,7 +25,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 6,
+        "w": 4,
         "h": 4
       },
       "type": "stat",
@@ -94,9 +94,9 @@
       "title": "AC 輸入",
       "description": "原生 AC 接入旗標。無資料時狀態未知，0 W 不能用來判定是否接入。",
       "gridPos": {
-        "x": 6,
+        "x": 4,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "type": "stat",
@@ -160,11 +160,64 @@
       }
     },
     {
+      "id": 16,
+      "title": "AC 輸出累計電量",
+      "description": "所選區間終點的設備原生讀數，單位為 kWh。累計起點與重置條件尚未確認，不能用於計算市電費用。",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 3,
+          "unit": "kwatth",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max by (instance) (ecoflow_ac_output_energy_wh{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_output_energy_wh\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)) / 1000",
+          "legendFormat": "AC 輸出累計電量",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
       "id": 3,
       "title": "HTTP 抓取",
       "description": "同一工作內多個目標共用別名時暫停展示該設備的數值。",
       "gridPos": {
-        "x": 11,
+        "x": 12,
         "y": 0,
         "w": 4,
         "h": 4
@@ -246,7 +299,7 @@
       "title": "MQTT",
       "description": "雲端 MQTT 連線狀態。連線成功後仍須等待訂閱及有效讀數。",
       "gridPos": {
-        "x": 15,
+        "x": 16,
         "y": 0,
         "w": 4,
         "h": 4
@@ -316,9 +369,9 @@
       "title": "核心讀數",
       "description": "就緒代表 MQTT 已訂閱，電量和 AC 旗標都在有效期內。",
       "gridPos": {
-        "x": 19,
+        "x": 20,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "type": "stat",

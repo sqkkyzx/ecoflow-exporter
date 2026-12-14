@@ -41,6 +41,24 @@ class ConsoleViewTests(unittest.TestCase):
             self.assertIn("AC 連接旗標：尚未收到有效值", text)
             self.assertNotIn("市電已", text)
 
+    def test_energy_is_separate_from_power_and_keeps_its_own_freshness(self):
+        fields = {"pow_get_ac_out": self.field(-100),
+                  "ac_output_energy_wh": self.field(0, 121, True)}
+        text = self.snapshot(fields)
+        self.assertIn("AC 輸出：100 W（2 秒前收到）", text)
+        self.assertIn("AC 輸出累計電量：0 Wh（121 秒前收到；已過期）", text)
+        fields["ac_output_energy_wh"] = self.field(321)
+        self.assertIn("321 Wh（2 秒前收到；已過期）", self.snapshot(fields, broker_connected=False))
+        reply = format_event("read_reply", {"fields": {"ac_output_energy_wh": 123}})
+        self.assertIn("AC 輸出累計電量：123 Wh（0 秒前收到；快取，非即時）", reply)
+
+    def test_missing_or_invalid_energy_never_defaults_to_zero(self):
+        missing = "AC 輸出累計電量：尚未收到"
+        self.assertIn(missing, self.snapshot({"pow_get_ac_out": self.field(0)}))
+        for invalid in (-1, True, 0.5, 2**32, "PRIVATE"):
+            with self.subTest(invalid=invalid):
+                self.assertIn(missing, self.snapshot({"ac_output_energy_wh": self.field(invalid)}))
+
     def test_disconnected_and_stale_flag_are_not_current(self):
         text = self.snapshot({"plug_in_info_ac_charger_flag": self.field(1, 140, True)},
                              broker_connected=False)
