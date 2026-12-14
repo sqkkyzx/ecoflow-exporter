@@ -10,6 +10,7 @@
 !sessions.py
 !web.py
 !protocol.py
+!device_models.py
 !recovery.py
 !metrics.py
 !scripts/generate_tls.py

@@ -1,14 +1,19 @@
 # EcoFlow UPS 儀表板
 
-[grafana.json](grafana.json) 是可選的 Grafana Classic 儀表板。它從既有的 Prometheus 相容資料來源讀取設備指標，無須連線 EcoFlow 帳號，也不會安裝告警規則。
+這份選用的 Grafana Classic 儀表板適合查看單台設備的電量、AC 事件與採集狀態。它從既有的 Prometheus 相容資料來源讀取設備指標，無須連線 EcoFlow 帳號，也不會安裝告警規則。
+
+- 使用 **v0.5.0** 時，下載[本版儀表板](grafana.json)，頂部新增設備型號表。
+- 使用 **v0.4.0** 時，下載 [v0.4.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.4.0/examples/grafana.json)。
+
+[查看 v0.5.0 完整預覽](../docs/assets/grafana.png)。圖中使用模擬資料，AC 斷開 18 分鐘後恢復，期間 MQTT 與 HTTP 抓取都正常。
 
 ## 匯入
 
-1. 在 Grafana 的 **Dashboards → New → Import dashboard** 上傳 [grafana.json](grafana.json)，選擇存有 `/probe` 抓取結果的 Prometheus 資料來源。匯入流程參見 [Grafana 文件](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/import-dashboards/)。
+1. 在 Grafana 的 **Dashboards → New → Import dashboard** 上傳上方選定的 JSON 檔，選擇存有 `/probe` 抓取結果的 Prometheus 資料來源。匯入流程參見 [Grafana 文件](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/import-dashboards/)。
 2. 在「工作」填入 `job` 的值，預設為 `ecoflow`。在「設備」選擇一個 `instance` 別名。選單以目前時間區間內帶有非空 `sn` 標籤的 `up` 序列為準。
 3. 先看「HTTP 抓取」和「核心讀數」。若顯示「別名重複」，同一工作在該時間點有多條相同別名的 `up` 序列，儀表板會隱藏該設備讀數。請確保每台設備有唯一且穩定的別名，並在使用多副本採集時確認資料源已去重。
 
-儀表板按 `instance` 與 `sn` 匹配序列，只在結果保留別名。請勿將序號或帳號用作別名。原始資料仍有 `sn`，儀表板的顯示方式不能替代資料來源的存取控制。
+儀表板按 `instance` 與 `sn` 匹配序列，查詢結果移除 `sn`。請勿將序號或帳號用作別名。原始資料仍有 `sn`，儀表板的顯示方式不能替代資料來源的存取控制。
 
 ## 判讀
 
@@ -22,3 +27,17 @@
 | 欄位接收年齡、電量與功率 | 接收年齡以秒計，過期後仍可能有年齡。電量與 AC 功率只畫有效值，輸出功率取絕對值。 |
 
 例如，在兩次抓取之間觀測到 AC 旗標從 1 變成 0，7 秒後恢復成 1，狀態時間軸可能始終顯示「已接入」。此時斷開與恢復各增加 1，最近中斷時長為 7 秒。若設備沒有上報變化，或在下次抓取前會話已被回收，資料庫可能沒有這次事件。部署前請以實機對照原生旗標與市電狀態。
+
+## 設備資訊
+
+在 [v0.5.0](../docs/devices.zh-TW.md) 中，頂部表格從 `ecoflow_device_info` 讀取所選時間區間終點的設備別名、型號、系列和識別依據。切換「設備」時，表格跟隨所選別名更新。即使 MQTT 尚未連線，也可能已經有型號。請查看「核心讀數」確認電量與 AC 是否可用。
+
+| 識別依據 | 含義 |
+|---|---|
+| `sn_prefix` | 依設定的序號前綴推測。 |
+| `product_id` | 依設備上報的產品 ID 識別。 |
+| `sn_and_product_id` | 序號前綴與產品 ID 相符。 |
+| `unknown` | 現有資訊不足以判斷型號。 |
+| `conflict` | 識別資訊互相矛盾，請核對目標及設備資料。 |
+
+舊版 exporter 缺少此指標，表格會留空，其他面板仍可使用。HTTP 抓取失敗、別名重複，或同一設備同時出現多筆識別結果時，表格也會留空。

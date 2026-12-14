@@ -1,8 +1,8 @@
 # EcoFlow Exporter 開發指南
 
-適用於整個倉庫。先看 [README](README.md) 了解使用方式，再看 [TODO](TODO.md) 和 [驗證記錄](VALIDATION.md) 確認已知問題與實測範圍。待辦清單是候選工作，按本次任務的範圍處理。
+適用於整個倉庫。先看 [README](README.md) 了解使用方式，再看 [待辦清單](docs/development/roadmap.md) 和 [驗證記錄](docs/development/validation.md) 確認已知問題與實測範圍。待辦清單是候選工作，按本次任務的範圍處理。
 
-[英文首頁](README.md)、[簡體中文](README.zh-CN.md) 與 [繁體中文](README.zh-TW.md) 的語言切換連結、命令、指標與設定說明需保持同步。
+[英文首頁](README.md)、[簡體中文](README.zh-CN.md) 與 [繁體中文](README.zh-TW.md) 的語言切換連結、命令、指標與設定說明需保持同步。開發文件由 [CONTRIBUTING.md](CONTRIBUTING.md) 導覽。
 
 ## 先找到需要改的位置
 
@@ -54,7 +54,7 @@ python3 -m venv .agents/work/dev
 ## 交付與上游 PR
 
 - 修改前後檢查 `git status --short`。提交前檢查 `git diff --check`、`git diff --cached --check` 和 `git diff --cached --name-only`。`git ls-files -- .agents/` 應無輸出。只選取本次任務的檔案，保留使用者既有修改。
-- 更新 [TODO](TODO.md) 時附上對應測試或驗證記錄。公開文件採用相對連結，不寫本機絕對路徑或私人對話。
+- 更新 [待辦清單](docs/development/roadmap.md) 時附上對應測試或驗證記錄。公開文件採用相對連結，不寫本機絕對路徑或私人對話。
 - 推送 `main` 或 `v*` 標籤會觸發 GHCR 發布。交付時說清楚是否有提交、推送、發布或部署。
 - 除非使用者明確要求向上游提交 PR，否則不得建立或提交 PR，包含草稿。實作、提交、推送或執行既定流程都不構成 PR 授權。
 - 使用者明確要求提交 PR 時，先詢問並取得對具體來源分支的明確確認。不得預設目前分支或根據歷史任務自行選擇。

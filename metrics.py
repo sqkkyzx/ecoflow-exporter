@@ -12,6 +12,7 @@ from typing import Callable
 from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
+from device_models import safe_device_labels
 from recovery import (AC_FLAG_KEYS, AC_INPUT_KEYS, AC_OUTPUT_ENERGY_KEY, AC_OUTPUT_KEYS, SOC_KEYS,
                       finite_number as _number, valid_energy_wh, valid_flag, valid_soc)
 
@@ -87,6 +88,9 @@ def collection_state(snapshot: dict) -> str:
     if snapshot.get("connected") is not True or snapshot.get("subscribed") is not True:
         phase = snapshot.get("phase")
         return phase if phase in PHASES else "starting"
+    if snapshot.get("can_read") is False:
+        info = safe_device_labels(snapshot.get("device_info"))
+        return "model_conflict" if info["identification"] == "conflict" else "unsupported_model"
     values = snapshot.get("values") or {}
     now = _number(snapshot.get("now")) or 0.0
     stale = _number(snapshot.get("stale_seconds"))
@@ -116,6 +120,10 @@ def _counter_value(value) -> float:
 
 def _diagnostics(snapshot, device, now):
     # All label values other than the existing device alias are local constants.
+    info = safe_device_labels(snapshot.get("device_info"))
+    yield _gauge("ecoflow_device_info", "Inferred model and identification source, independent of connectivity.",
+                 [device, info["model"], info["series"], info["identification"]], 1,
+                 extra_labels=["model", "series", "identification"])
     yield _gauge("ecoflow_collection_state", "Current collection phase or telemetry state.",
                  [device, collection_state(snapshot)], 1, extra_labels=["state"])
     yield _gauge("ecoflow_consecutive_failures", "Background failures since fresh core telemetry was received.",
@@ -162,7 +170,7 @@ class _EcoFlowCollector:
             stale = 120.0
         connected = snapshot.get("connected") is True
         subscribed = snapshot.get("subscribed") is True
-        ready_transport = connected and subscribed
+        ready_transport = connected and subscribed and snapshot.get("can_read") is not False
         labels = [device]
 
         probe_success = snapshot.get("probe_success")

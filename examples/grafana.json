@@ -19,12 +19,83 @@
   "links": [],
   "panels": [
     {
+      "id": 17,
+      "title": "設備資訊",
+      "description": "區間終點的型號、系列及識別依據。顯示型號不保證設備在線或已支援即時讀數。若別名或識別結果重複，暫時隱藏資訊。",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          },
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance, model, series, identification) ((ecoflow_device_info{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1) and on (instance, sn) (count by (instance, sn) (ecoflow_device_info{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)) and on (instance) (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "instance",
+                "model",
+                "series",
+                "identification"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "instance": 0,
+              "model": 1,
+              "series": 2,
+              "identification": 3
+            },
+            "renameByName": {
+              "instance": "設備別名",
+              "model": "型號",
+              "series": "系列",
+              "identification": "識別依據"
+            }
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
       "id": 1,
       "title": "剩餘電量",
       "description": "電量低於 30% 顯示橙色，低於 10% 顯示紅色。",
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -95,7 +166,7 @@
       "description": "原生 AC 接入旗標。無資料時狀態未知，0 W 不能用來判定是否接入。",
       "gridPos": {
         "x": 4,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -165,7 +236,7 @@
       "description": "所選區間終點的設備原生讀數，單位為 kWh。累計起點與重置條件尚未確認，不能用於計算市電費用。",
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -218,7 +289,7 @@
       "description": "同一工作內多個目標共用別名時暫停展示該設備的數值。",
       "gridPos": {
         "x": 12,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -300,7 +371,7 @@
       "description": "雲端 MQTT 連線狀態。連線成功後仍須等待訂閱及有效讀數。",
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -370,7 +441,7 @@
       "description": "就緒代表 MQTT 已訂閱，電量和 AC 旗標都在有效期內。",
       "gridPos": {
         "x": 20,
-        "y": 0,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -440,7 +511,7 @@
       "description": "每格代表查詢取樣時刻的狀態，空白代表缺值。短於抓取間隔的事件請對照下方累計次數。",
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 8,
         "w": 24,
         "h": 6
       },
@@ -649,7 +720,7 @@
       "description": "目前會話觀測到的 1 → 0 次數。會話重建或服務重啟後重新計數。",
       "gridPos": {
         "x": 0,
-        "y": 10,
+        "y": 14,
         "w": 4,
         "h": 4
       },
@@ -702,7 +773,7 @@
       "description": "目前會話觀測到的 0 → 1 次數。會話重建或服務重啟後重新計數。",
       "gridPos": {
         "x": 4,
-        "y": 10,
+        "y": 14,
         "w": 4,
         "h": 4
       },
@@ -755,7 +826,7 @@
       "description": "Exporter 觀測到此變化的時間，使用瀏覽器時區。",
       "gridPos": {
         "x": 8,
-        "y": 10,
+        "y": 14,
         "w": 5,
         "h": 4
       },
@@ -808,7 +879,7 @@
       "description": "Exporter 觀測到此變化的時間，使用瀏覽器時區。",
       "gridPos": {
         "x": 13,
-        "y": 10,
+        "y": 14,
         "w": 5,
         "h": 4
       },
@@ -861,7 +932,7 @@
       "description": "須連續觀測到斷開和恢復。新中斷尚未結束，或兩端缺少有效觀測時留空。",
       "gridPos": {
         "x": 18,
-        "y": 10,
+        "y": 14,
         "w": 6,
         "h": 4
       },
@@ -914,7 +985,7 @@
       "description": "每個向上階梯代表新觀測到的變化。兩條線可能重合。計數下降可能是會話重建。",
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 18,
         "w": 13,
         "h": 7
       },
@@ -1013,7 +1084,7 @@
       "description": "自 exporter 收到有效欄位以來經過的時間。已過期的欄位仍可能保留年齡。",
       "gridPos": {
         "x": 13,
-        "y": 14,
+        "y": 18,
         "w": 11,
         "h": 7
       },
@@ -1112,7 +1183,7 @@
       "description": "只顯示有效的電量讀數，未知時留空。",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 25,
         "w": 12,
         "h": 8
       },
@@ -1189,7 +1260,7 @@
       "description": "輸出以絕對值顯示。零瓦是有效值，未上報的欄位不補零。",
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 25,
         "w": 12,
         "h": 8
       },

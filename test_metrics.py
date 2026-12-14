@@ -154,13 +154,29 @@ class MetricsTests(unittest.TestCase):
 
     def test_credentials_and_metadata_are_never_exposed(self):
         self.state.update({"phone": "PRIVATE_PHONE", "password": "PRIVATE_PASSWORD",
-                           "sn": "PRIVATE_SN", "uid": "PRIVATE_UID", "token": "PRIVATE_TOKEN"})
+                           "sn": "PRIVATE_SN", "uid": "PRIVATE_UID", "token": "PRIVATE_TOKEN",
+                           "device_info": {"model": "PRIVATE_SN", "series": "PRIVATE_UID",
+                                           "identification": "PRIVATE_TOKEN"}})
         body = render_metrics(self.state).decode()
         for secret in ("PRIVATE_PHONE", "PRIVATE_PASSWORD", "PRIVATE_SN", "PRIVATE_UID", "PRIVATE_TOKEN"):
             self.assertNotIn(secret, body)
         for family in text_string_to_metric_families(body):
             for sample in family.samples:
-                self.assertTrue(set(sample.labels) <= {"device", "metric", "reason", "state", "operation"})
+                if sample.name == "ecoflow_device_info":
+                    self.assertEqual(sample.labels, {"device": "ups", "model": "unknown",
+                                                     "series": "unknown", "identification": "unknown"})
+                else:
+                    self.assertTrue(set(sample.labels) <= {"device", "metric", "reason", "state", "operation"})
+
+    def test_info_allowlist_rejects_untrusted_sources_and_inconsistent_labels(self):
+        for key, bad in (("model", "PRIVATE_SN"), ("series", ["PRIVATE_DATA"]),
+                         ("identification", "PRIVATE_SOURCE"), ("identification", "product_id")):
+            self.state["device_info"] = {"model": "RIVER 3 UPS", "series": "RIVER 3",
+                                         "identification": "sn_prefix", key: bad}
+            body, rows = samples(self.state)
+            self.assertNotIn("PRIVATE", body)
+            self.assertEqual(value(rows, "ecoflow_device_info", model="unknown", series="unknown",
+                                   identification="unknown"), 1)
 
     def test_registry_is_isolated_between_scrapes(self):
         first = render_metrics(self.state)

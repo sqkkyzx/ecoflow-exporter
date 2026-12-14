@@ -1,0 +1,70 @@
+# 升级与迁移
+
+[English](migration.md) · **简体中文** · [繁體中文](migration.zh-TW.md) · [返回首页](../README.zh-CN.md)
+
+[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.5.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
+
+## 升级前
+
+1. 在私有目录中备份原镜像标签或摘要、Compose 文件、`.env`、采集配置和自行调整的仪表盘或规则。保留现有 TLS 文件。
+2. 对照[部署方式](deployment.zh-CN.md)和[抓取配置](configuration.zh-CN.md)，核对绑定地址、端口、协议和证书信任。Shell 中已导出的变量优先于 `.env`。
+3. 重启会重置会话计数和最近的 AC 事件，期间发生的变化可能漏报。已入库的历史样本仍保存在监控系统中。
+
+使用 `latest` 等浮动标签时，请在拉取前保留当前镜像，记录正在运行的镜像的实际仓库摘要。v0.1.1 的 Compose 文件将标签写死为 `latest`。回退时请将旧文件的 `image` 固定到已记录的摘要，例如 `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`。
+
+## 从 v0.4.0 升级到 v0.5.0
+
+**从任一版本升级前，都请逐台核对 [SN 前缀](devices.zh-CN.md)。** v0.5.0 仅为 `R655` 和 `R654` 启用实时采集和按需补读，其中 `R654` 仍属试验性支持。受支持的设备可沿用 v0.4.0 的 Basic Auth 任务、标签和规则。
+
+如果前缀不受支持，或设备上报的产品 ID 与前缀冲突，升级前能看到的读数可能消失。MQTT 订阅成功后，`ecoflow_collection_state` 显示 `unsupported_model` 或 `model_conflict`。Exporter 不输出物理读数，也不发送 GET 请求。此时可能同时出现 `up=1` 和 `probe_success=0`。这种状态持续两分钟后，[示例规则](../examples/ALERTS.md)可能触发 `EcoFlowTelemetryUnavailable` 告警。
+
+新增的 `ecoflow_device_info` 单独提供型号及其识别依据，原有序列的标签不变。如需查看型号表，请在升级后手动导入新版 [Grafana 仪表盘](../examples/GRAFANA.md)。搭配 v0.4.0 使用时，型号表会留空。
+
+## v0.2.0 和 v0.3.0 用户还需检查告警
+
+可沿用现有 Basic Auth 任务，并按上文核对 v0.5.0 的设备兼容性。v0.3.0 在 `/probe` 新增 `ecoflow_collection_state`，在 `/metrics` 新增 `ecoflow_exporter_build_info`。v0.4.0 增加可选的 AC 输出累计电量 `ecoflow_ac_output_energy_wh`。即使核心数据仍有效，该读数也可能回退或缺失。如果自定义告警匹配所有 `ecoflow_metric_available` 序列，请限定需要监测的字段。
+
+## 从 v0.1.1 迁移到 Basic Auth
+
+v0.1.1 使用 URL 传递凭据。自 v0.2.0 起，`/probe` 默认要求 Basic Auth。建议同时切换 exporter 和采集端。
+
+1. 每个账号单独配置任务。从目标标签移除 `account`、`password`，改用任务的 `basic_auth` 中的 `username` 和 `password`，也可使用凭据文件。删除 `__param_account` 和 `__param_password` 规则。设置 `follow_redirects: false`。
+2. 保留将 `sn` 复制到 `__param_sn` 的规则。从 `labeldrop` 移除 `sn`，删除以 SN 覆盖 `instance` 的规则。将 `instance` 设为唯一别名并复制到 `__param_device_name`。此前按 `instance` 匹配序列号的面板和规则改查 `sn`。
+3. 更新 [Compose 文件](../compose.yaml)。默认端口绑定到回环地址。跨主机部署需显式选择采集端可达的地址，并保护传输链路。HTTP 会明文传输 Basic Auth 凭据。
+
+**分步迁移。** 如果必须先升级 exporter，可在新版部署中临时设置 `EXPORTER_ALLOW_LEGACY_QUERY=true`。旧版 Compose 文件不会转发该开关。单次请求不能混用 URL 凭据和认证请求头。这个开关独立于 TLS。重新加载采集配置，确认目标 URL 仅保留 SN 等参数，已无账号和密码，然后设置 `EXPORTER_ALLOW_LEGACY_QUERY=false` 并重建 exporter。历史标签和访问日志不会自动清除。
+
+## 应用并验证 v0.5.0
+
+在部署目录的 `.env` 中更新 `EXPORTER_IMAGE` 一行，保留其他设置。在 Compose 目录执行命令。
+
+```dotenv
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+```
+
+下列每条命令都要沿用原来的项目名和 Compose 文件组合。原部署使用 [HTTPS 覆盖文件](../compose.https.yaml)时，请将下方所有 `docker compose` 换成 `docker compose -f compose.yaml -f compose.https.yaml`。如果未指定 `EXPORTER_TLS_ENABLED`，漏掉覆盖文件会使服务切回 HTTP。
+
+```sh
+docker compose config --quiet
+docker compose pull ecoflow-exporter
+docker compose up -d --wait ecoflow-exporter
+docker compose ps
+```
+
+如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.5.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
+
+```promql
+up{job="ecoflow",instance="home-ups"}
+```
+
+```promql
+probe_success{job="ecoflow",instance="home-ups"}
+```
+
+另查 `model`、`series` 和 `identification`。Exporter 在登录前就可以通过 SN 推测型号，仅凭这条指标无法确认已采集到实时数据。
+
+```promql
+ecoflow_device_info{job="ecoflow",instance="home-ups"}
+```
+
+未通过时参阅[故障排查](troubleshooting.zh-CN.md)。如需回退，同时恢复原镜像引用、配套的 Compose 文件和采集配置，重建服务并重新加载采集端。退回 v0.1.1 会重新引入 URL 暴露凭据的风险。

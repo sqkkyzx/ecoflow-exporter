@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -29,7 +30,7 @@ class ProbeTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[2]
         self.assertEqual(Path(protocol.__file__).resolve(), project / "protocol.py")
         self.assertEqual(Path(pb.__file__).resolve(), project / "vendor" / "ef_river3_pb2.py")
-        for name in ("filtered", "decode_message", "read_request", "app_client_id"):
+        for name in ("DeviceDecoder", "filtered", "decode_message", "read_request", "app_client_id"):
             self.assertIs(getattr(probe, name), getattr(protocol, name))
         with self.assertRaises(probe.ProbeError):
             probe.read_request("invalid-format")
@@ -209,8 +210,10 @@ class ProbeTests(unittest.TestCase):
         with patch.object(probe, "load_profile", return_value=profile), \
              patch.object(probe, "get_password", return_value=None), \
              patch.object(probe, "visible_input", return_value=" password ") as prompt, \
-             contextlib.redirect_stdout(io.StringIO()):
+             contextlib.redirect_stdout(io.StringIO()) as output:
             result = probe.cloud_inputs()
+        for identifier in profile.values():
+            self.assertNotIn(identifier, output.getvalue())
         self.assertEqual(result, ("R655TEST1234", "13800000000", " password ", True))
         self.assertEqual(prompt.call_count, 1)
         with patch.object(probe, "load_profile", return_value=profile), \
@@ -241,6 +244,106 @@ class ProbeTests(unittest.TestCase):
                 probe.cloud_credentials("13800000000", "wrong", "R655TEST1234", True)
         save.assert_not_called()
         profile.assert_not_called()
+
+
+class CloudModelTests(unittest.TestCase):
+    """Exercise the actual MQTT callbacks, JSONL recorder and status viewer without a broker."""
+
+    @staticmethod
+    def packet(product_id, sn="R655TEST1234"):
+        display = pb.River3DisplayPropertyUpload(cms_batt_soc=0, plug_in_info_ac_charger_flag=0)
+        packet = pb.River3HeaderMessage()
+        packet.header.add(cmd_func=254, cmd_id=21, pdata=display.SerializeToString(),
+                          device_sn=sn, module_sn="PRIVATE_MODULE", product_id=product_id)
+        return packet.SerializeToString()
+
+    def capture(self, sn, batches, *, final=()):
+        now = 100
+        uid = "PRIVATE_UID"
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(probe, "RESULTS_DIR", Path(directory)), \
+             patch.object(probe, "cloud_inputs", return_value=(sn, "PRIVATE_ACCOUNT", "PRIVATE_PASSWORD", False)), \
+             patch.object(probe, "cloud_credentials", return_value=(uid, ("broker.example.invalid", 8883, "user", "pass"))), \
+             patch("paho.mqtt.client.Client") as factory, patch("probe.time.monotonic", lambda: now), \
+             patch("probe.time.sleep") as sleep, contextlib.redirect_stdout(output):
+            client = factory.return_value
+            client.publish.return_value.rc = 0
+
+            def deliver(batch):
+                for payload, kind in batch:
+                    topic = (f"/app/{uid}/{sn}/thing/property/get_reply" if kind == "reply"
+                             else f"/app/device/property/{sn}")
+                    msg = SimpleNamespace(payload=payload, topic=topic, retain=kind == "retained")
+                    client.on_message(client, None, msg)
+
+            def connect():
+                ok = SimpleNamespace(is_failure=False, value=0)
+                client.on_connect(client, None, None, ok, None)
+                client.on_subscribe(client, None, 1, [ok, ok], None)
+                deliver(batches[0])
+
+            def advance(_):
+                nonlocal now
+                now += 10
+                index = (now - 100) // 10
+                if index < len(batches):
+                    deliver(batches[index])
+
+            client.loop_start.side_effect = connect
+            client.disconnect.side_effect = lambda: deliver(final)
+            sleep.side_effect = advance
+            result_path = Path(directory) / "cloud-test.jsonl"
+            probe.cloud_probe(SimpleNamespace(edit_profile=False, output=result_path, verbose=True, seconds=10 * len(batches),
+                                              request_snapshot=True, request_format="protobuf", read_cooldown=30, stale=120))
+            log = result_path.read_text()
+            with contextlib.redirect_stdout(io.StringIO()) as status:
+                probe.show_status(SimpleNamespace(file=None, follow=False))
+        for secret in (sn, "PRIVATE", ": 17665", ": 17409"):
+            self.assertNotIn(secret, output.getvalue() + log + status.getvalue())
+        rows = [json.loads(line) for line in log.splitlines()]
+        self.assertNotIn("decode_error", [row["event"] for row in rows])
+        snapshots = [row for row in rows if row["event"] == "snapshot"]
+        self.assertEqual(rows[-1]["event"], "summary")
+        self.assertEqual(rows[-1]["device_info"], snapshots[-1]["device_info"])
+        return snapshots, client.publish, status.getvalue()
+
+    def test_live_confirmation_ignores_cached_conflicts_then_invalidates_on_conflict(self):
+        snapshots, publish, status = self.capture("R655TEST1234", [
+            [(self.packet(17665), "live"), (self.packet(17409), "retained"), (self.packet(17409), "reply")],
+            [(self.packet(17409), "live")],
+        ])
+        self.assertEqual(snapshots[0]["device_info"]["identification"], "sn_and_product_id")
+        self.assertEqual(snapshots[0]["ac_charger_flag_state"], "flag_off")
+        self.assertEqual(snapshots[1]["device_info"]["identification"], "conflict")
+        self.assertEqual(snapshots[1]["fields"], {})
+        self.assertIsNone(snapshots[1]["last_telemetry_receive_age_seconds"])
+        self.assertIn("識別資訊衝突", status)
+        publish.assert_not_called()
+
+    def test_identification_without_a_codec_never_sends_get_or_accepts_telemetry(self):
+        for sn, product_id, model in (("R631TEST1234", 17409, "RIVER 3 Plus"),
+                                      ("ZZZZTEST1234", 17665, "RIVER 3")):
+            with self.subTest(model=model):
+                snapshots, publish, status = self.capture(sn, [[(self.packet(product_id, sn), "live")]])
+                self.assertEqual(snapshots[0]["device_info"]["model"], model)
+                self.assertIn(model, status)
+                self.assertEqual(snapshots[0]["fields"], {})
+                publish.assert_not_called()
+
+    def test_supported_model_missing_data_still_requests_one_read(self):
+        snapshots, publish, status = self.capture("R655TEST1234", [[], []])
+        self.assertIn("RIVER 3 UPS", status)
+        self.assertEqual(snapshots[0]["device_info"]["identification"], "sn_prefix")
+        publish.assert_called_once()
+        self.assertTrue(publish.call_args.args[0].endswith("/thing/property/get"))
+
+    def test_conflict_after_last_scheduled_snapshot_is_visible_in_status(self):
+        snapshots, _, status = self.capture("R655TEST1234", [[(self.packet(17665), "live")]],
+                                            final=[(self.packet(17409), "live")])
+        self.assertEqual(snapshots[-1]["fields"], {})
+        self.assertNotIn("RIVER 3 UPS", status)
+        self.assertIn("識別資訊衝突", status)
 
 
 if __name__ == "__main__":

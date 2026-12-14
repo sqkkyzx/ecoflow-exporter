@@ -8,7 +8,20 @@ from __future__ import annotations
 import math
 
 from shared import (AC_INPUT_KEYS, AC_OUTPUT_ENERGY_KEY, AC_OUTPUT_KEYS, SOC_KEYS,
-                    finite_number as _number, valid_energy_wh, valid_flag, valid_soc)
+                    finite_number as _number, safe_device_labels, valid_energy_wh, valid_flag, valid_soc)
+
+
+def format_device_info(data: dict) -> str:
+    # The status viewer also reads historical or user-supplied JSONL files.
+    labels = safe_device_labels(data)
+    source = labels["identification"]
+    if source == "conflict":
+        return "設備型號未知（識別資訊衝突，已停止解碼與補讀）。"
+    if source == "unknown":
+        return "設備型號未知。"
+    evidence = {"sn_prefix": "依 SN 前綴推測", "product_id": "僅依產品 ID 推測，未啟用解碼與補讀",
+                "sn_and_product_id": "SN 前綴與產品 ID 相符"}
+    return f"設備型號：{labels['model']}（{evidence[source]}）。"
 
 
 def _display_number(value: float) -> str:
@@ -124,7 +137,8 @@ def format_event(event: str, data: dict) -> str | None:
     if event == "decode_error":
         return "有一筆訊息未能解析；仍繼續接收。"
     if event == "summary":
-        return (f"採集結束：共收到 {_count(data.get('messages'))} 筆訊息，"
+        identity = format_device_info(data["device_info"]) if "device_info" in data else ""
+        return (f"{identity}採集結束：共收到 {_count(data.get('messages'))} 筆訊息，"
                 f"其中 {_count(data.get('decoded_live_messages'))} 筆含非快取指標。"
                 f"另有 {_count(data.get('decoded_reply_messages', 0))} 筆讀取／快取回覆。"
                 "接收時間不代表設備採樣時間。")
@@ -141,6 +155,8 @@ def format_event(event: str, data: dict) -> str | None:
         status += "；快取資料，非即時"
     age = data.get("last_telemetry_receive_age_seconds")
     header = status + (f"；最近指標於{_age(age)}。" if _number(age) is not None else "；尚未收到非快取指標。")
+    if "device_info" in data:
+        header = format_device_info(data["device_info"]) + header
     kwargs = {"connected": connected, "cached": cached}
     entry = fields.get("plug_in_info_ac_charger_flag")
     raw_flag = entry.get("value") if isinstance(entry, dict) else None

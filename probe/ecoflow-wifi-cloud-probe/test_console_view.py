@@ -113,6 +113,16 @@ class ConsoleViewTests(unittest.TestCase):
         failure = format_event("mqtt_connect", {"code": secret, "reason": secret})
         self.assertNotIn(secret, failure)
 
+    def test_model_labels_are_validated_when_replaying_untrusted_or_older_files(self):
+        labels = {"model": "RIVER 3 UPS", "series": "RIVER 3", "identification": "sn_prefix"}
+        for event in ("snapshot", "summary"):
+            self.assertNotIn("設備型號", format_event(event, {}))
+            self.assertIn("RIVER 3 UPS（依 SN 前綴推測）", format_event(event, {"device_info": labels}))
+            for bad in (None, ["PRIVATE"], *(dict(labels, **{key: "PRIVATE"}) for key in labels)):
+                text = format_event(event, {"device_info": bad})
+                self.assertNotIn("PRIVATE", text)
+                self.assertIn("設備型號未知", text)
+
     def test_invalid_soc_cannot_hide_valid_zero_or_be_displayed_as_current(self):
         fields = {"cms_batt_soc": self.field(200, 0), "bms_batt_soc": self.field(0, 5)}
         self.assertIn("電量：0%", self.snapshot(fields))

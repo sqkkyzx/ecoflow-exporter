@@ -14,7 +14,7 @@ import paho.mqtt.client as mqtt
 from cloud import CloudAPI, CloudError, transport_error_code
 from config import Config
 from metrics import core_reading, snapshot_ready
-from protocol import app_client_id, decode_message, read_request
+from protocol import DeviceDecoder, app_client_id, read_request
 from recovery import AC_FLAG_KEYS, SOC_KEYS, ReadRecovery, valid_flag, valid_soc
 
 LOG = logging.getLogger("ecoflow_exporter")
@@ -84,6 +84,7 @@ class Collector:
         self.clock, self.monotonic, self.mqtt_factory = clock, monotonic, mqtt_factory
         self.lock, self.stop_event = threading.RLock(), threading.Event()
         self.connected = self.subscribed = self.login_ok = False
+        self.decoder = DeviceDecoder(config.sn)
         self.values = {}
         self.ac_events = _ACEvents()
         self.last_live_timestamp = self.last_read_timestamp = self.last_read_reason = None
@@ -103,6 +104,7 @@ class Collector:
     def snapshot(self):
         with self.lock:
             return {"device": self.config.device_name, "connected": self.connected,
+                    "device_info": self.decoder.identity.labels(), "can_read": self.decoder.can_read,
                     "subscribed": self.subscribed, "login_ok": self.login_ok,
                     "phase": self.phase, "subscribed_at": self.subscribed_at,
                     "last_success_timestamp": self.last_success_timestamp,
@@ -143,21 +145,23 @@ class Collector:
     def receive(self, payload: bytes, *, retained=False, reply=False):
         with self.lock:
             self.counters["messages"] += 1
-        try:
-            values, _headers, encoding = decode_message(payload)
-        except Exception:
-            with self.lock:
+            try:
+                values, _, encoding = self.decoder.decode(payload, retained=retained, reply=reply)
+            except Exception:
                 self.counters["decode_errors"] += 1
-            return
-        if encoding in {"unrecognised", "oversize"}:
-            with self.lock:
+                return
+            if encoding in {"unrecognised", "oversize"}:
                 self.counters["decode_errors"] += 1
-        if retained or reply or encoding == "cached_snapshot":
-            with self.lock:
+            if retained or reply or encoding == "cached_snapshot":
                 self.counters["cached"] += 1
-            return
-        if values:
-            with self.lock:
+                return
+            if not self.decoder.can_read:
+                # A contradictory product hint invalidates previous readings
+                # immediately, without manufacturing an AC transition.
+                self.values.clear()
+                self.ac_events.break_continuity()
+                return
+            if values:
                 now = self.clock()
                 if not (self.connected and self.subscribed):
                     self.ac_events.break_continuity()
@@ -176,6 +180,7 @@ class Collector:
     def recovery_snapshot(self):
         snap = self.snapshot()
         return {"broker_connected": snap["connected"] and snap["subscribed"],
+                "can_read": snap["can_read"],
                 "fields": {key: {"value": value["value"],
                                  "stale": not 0 <= snap["now"] - value["timestamp"] <= snap["stale_seconds"]}
                            for key, value in snap["values"].items()}}
@@ -304,20 +309,22 @@ class Collector:
             client.loop_start()
             loop_started = True
             while not self.stop_event.is_set() and not done.is_set():
-                now = self.monotonic()
+                # A live update can change both the need for a read and whether
+                # this device still has a compatible protocol. Queue atomically.
                 with self.lock:
-                    subscribed = self.subscribed
-                    connected = self.connected
-                if not subscribed and now - started > 30:
-                    outcome.failure = "subscription_timeout" if connected else "connect_timeout"
-                    LOG.warning("MQTT timeout stage=%s", outcome.failure)
-                    break
-                reason = recovery.request_reason(now, self.recovery_snapshot()) if subscribed else None
-                if reason:
-                    with self.lock:
+                    if self.stop_event.is_set() or done.is_set():
+                        break
+                    now = self.monotonic()
+                    if not self.subscribed and now - started > 30:
+                        outcome.failure = "subscription_timeout" if self.connected else "connect_timeout"
+                        LOG.warning("MQTT timeout stage=%s", outcome.failure)
+                        break
+                    reason = recovery.request_reason(now, self.recovery_snapshot()) if self.subscribed else None
+                    if reason:
                         self.counters["reads_no_data" if reason == "no_data" else "reads_stale"] += 1
                         self.last_read_timestamp, self.last_read_reason = self.clock(), reason
-                    result = client.publish(get_topic, read_request("protobuf"), qos=1, retain=False)
+                        result = client.publish(get_topic, read_request("protobuf"), qos=1, retain=False)
+                if reason:
                     if result.rc != mqtt.MQTT_ERR_SUCCESS:
                         with self.lock:
                             self.counters["read_errors"] += 1

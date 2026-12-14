@@ -1,6 +1,6 @@
 # EcoFlow 告警範例
 
-[vmalert.yml](vmalert.yml) 適用於 v0.2.0 的 `/probe` 和 [vmagent 範例](../vmagent.yml)。預設每 15 秒抓取和評估一次。Exporter 提供指標，vmalert 或 Prometheus 評估規則，Alertmanager 負責通知。
+[vmalert.yml](vmalert.yml) 包含 8 條告警規則。適用於 v0.2.0 至 v0.5.0 的 `/probe` 指標和 [vmagent 範例](../vmagent.yml)。預設每 15 秒抓取和評估一次。Exporter 提供指標，vmalert 或 Prometheus 評估規則，Alertmanager 負責通知。
 
 ## 啟用前核對
 
@@ -40,14 +40,4 @@ expr: |
 
 ## 離線驗證
 
-從倉庫根目錄執行。測試使用[合成序列](vmalert.test.yml)，無須帳號、設備或通知服務。修改規則中的別名或門檻時，要同步更新測試。
-
-```sh
-cd examples
-promtool check rules vmalert.yml
-promtool test rules vmalert.test.yml
-vmalert -dryRun -rule=vmalert.yml
-vmalert-tool unittest -disableAlertgroupLabel -files=vmalert.test.yml
-```
-
-已用 promtool 3.17.0 和 VictoriaMetrics 1.158.0 驗證八條規則。VictoriaMetrics 官方壓縮包的執行檔為 `vmalert-prod` 和 `vmalert-tool-prod`，請按安裝方式替換命令名稱。`-disableAlertgroupLabel` 用於讓兩套測試共用預期標籤。測試覆蓋告警觸發、解除、計數重置、無法配對的事件、低電量分級、失聯和多設備目標消失。實際供電與通知送達仍須另行驗證。
+修改規則或別名後，可依[測試指南](../docs/development/testing.md#ac-事件與可選範例)使用合成資料檢查告警觸發與解除，無須連線實機或通知服務。

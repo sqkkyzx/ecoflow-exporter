@@ -15,7 +15,7 @@ WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
-COPY --chown=10001:10001 exporter.py protocol.py recovery.py metrics.py ./
+COPY --chown=10001:10001 exporter.py protocol.py device_models.py recovery.py metrics.py ./
 COPY --chown=10001:10001 build_info.py config.py cloud.py collector.py sessions.py web.py ./
 COPY --chown=10001:10001 scripts/generate_tls.py ./scripts/
 COPY --chown=10001:10001 LICENSE NOTICE ./

@@ -22,10 +22,10 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
-from console_view import format_event
+from console_view import format_device_info, format_event
 from credential_store import CredentialStoreError, get_password, set_password
 from profile_store import load_profile, normalize_phone, save_profile
-from shared import (ProbeError, ReadRecovery, app_client_id, decode_message, filtered,
+from shared import (DeviceDecoder, ProbeError, ReadRecovery, app_client_id, decode_message, filtered,
                     read_request, valid_flag)
 
 ROOT = Path(__file__).resolve().parent
@@ -125,7 +125,7 @@ def cloud_inputs(edit_profile=False):
     profile = None if edit_profile else load_profile()
     if profile:
         sn, phone = profile["sn"], profile["phone"]
-        print(f"已載入設備 SN：{sn}\n已載入中國區帳號：{phone}")
+        print("已載入設備 SN 和中國區帳號。")
         print("需要更換時，可在主選單選 4。")
         try:
             password = get_password(phone)
@@ -229,8 +229,10 @@ class Recorder:
 def cloud_probe(args):
     import paho.mqtt.client as mqtt
     sn, phone, password, should_save = cloud_inputs(args.edit_profile)
-    if not sn.startswith(("R654", "R655")):
-        print("提示：此 SN 前綴不是已核查的 R654／R655；僅嘗試 RIVER 3 schema。")
+    decoder = DeviceDecoder(sn)
+    print(format_device_info(decoder.identity.labels()))
+    if not decoder.can_read:
+        print("目前沒有可用的解碼器，只訂閱指定設備，不發送補讀請求。")
     uid, (host, port, username, mqtt_password) = cloud_credentials(phone, password, sn, should_save)
     del phone, password
     client_id = app_client_id(uid)
@@ -274,11 +276,15 @@ def cloud_probe(args):
         if msg.topic not in {data_topic, reply_topic}:
             return
         try:
-            values, headers, encoding = decode_message(msg.payload)
-            cached = bool(msg.retain) or msg.topic == reply_topic or encoding == "cached_snapshot"
+            reply = msg.topic == reply_topic
             with lock:
+                values, headers, encoding = decoder.decode(msg.payload, retained=bool(msg.retain), reply=reply)
+                cached = bool(msg.retain) or reply or encoding == "cached_snapshot"
                 state["messages"] += 1
-                if values and not cached:
+                if not decoder.can_read:
+                    telemetry.values.clear()
+                    telemetry.last_live = None
+                elif values and not cached:
                     telemetry.update(values, time.monotonic())
                     state["decoded"] += 1
                 elif values and cached:
@@ -297,11 +303,12 @@ def cloud_probe(args):
     client.on_disconnect, client.on_message = on_disconnect, on_message
     print(f"連接 EcoFlow broker {host}:{port}；持續 {args.seconds} 秒。Ctrl+C 可停止。")
     print("本工具只記錄指標；不將旗標直接判定為停電。App 可先退出，觀察是否仍收到更新。")
-    if args.request_snapshot:
+    if args.request_snapshot and decoder.can_read:
         print(f"本輪按需讀取：沒有有效資料或重要資料過期時，才發送 {args.request_format} 唯讀 GET；每次嘗試後等待 {args.read_cooldown} 秒。資料正常時不發送。")
         print("請完全退出手機 App，期間不要打開設備頁。")
     recovery = ReadRecovery(args.read_cooldown)
     started, next_snapshot = time.monotonic(), 0.0
+    last_identity = None
     loop_started = False
     try:
         client.connect(host, port, keepalive=30)
@@ -310,23 +317,27 @@ def cloud_probe(args):
         while time.monotonic() - started < args.seconds:
             with lock:
                 now = time.monotonic()
-                fatal, connected, ready = state["fatal"], state["connected"], state["ready"]
+                connected = state["connected"]
+                if state["fatal"]:
+                    raise ProbeError("MQTT 連接／訂閱被拒絕；已停止，未反覆重試。")
+                if not connected and now - started > 25:
+                    raise ProbeError("MQTT 連線中斷或逾時；請查看結果檔中的階段資訊。")
                 snapshot = telemetry.snapshot(now, connected, args.stale)
-            if fatal:
-                raise ProbeError("MQTT 連接／訂閱被拒絕；已停止，未反覆重試。")
-            if not connected and now - started > 25:
-                raise ProbeError("MQTT 連線中斷或逾時；請查看結果檔中的階段資訊。")
-            request_reason = recovery.request_reason(now, snapshot) if ready and args.request_snapshot else None
+                snapshot["device_info"] = decoder.identity.labels()
+                # Serialize the permission check and queueing with incoming identity changes.
+                allow_read = args.request_snapshot and state["ready"] and decoder.can_read
+                request_reason = recovery.request_reason(now, snapshot) if allow_read else None
+                if request_reason:
+                    result = client.publish(get_topic, read_request(args.request_format), qos=1, retain=False)
+                    if result.rc == mqtt.MQTT_ERR_SUCCESS:
+                        state["read_requests"] += 1
             if request_reason:
-                # Only this fixed read topic and fixed read-only payload can be published.
-                result = client.publish(get_topic, read_request(args.request_format), qos=1, retain=False)
-                if result.rc == mqtt.MQTT_ERR_SUCCESS:
-                    state["read_requests"] += 1
                 recorder.emit("quota_read_requested", request_format=args.request_format,
                               trigger=request_reason, response_wait_seconds=args.read_cooldown,
                               accepted_locally=result.rc == mqtt.MQTT_ERR_SUCCESS)
-            if now >= next_snapshot:
+            if now >= next_snapshot or last_identity != snapshot["device_info"]:
                 recorder.emit("snapshot", **snapshot)
+                last_identity = snapshot["device_info"]
                 next_snapshot = now + 10
             time.sleep(0.2)
     except KeyboardInterrupt:
@@ -335,7 +346,11 @@ def cloud_probe(args):
         client.disconnect()
         if loop_started:
             client.loop_stop()
-        recorder.emit("summary", messages=state["messages"], decoded_live_messages=state["decoded"],
+        final_identity = decoder.identity.labels()
+        if last_identity is not None and final_identity != last_identity:
+            recorder.emit("snapshot", device_info=final_identity, **telemetry.snapshot(time.monotonic(), False, args.stale))
+        recorder.emit("summary", device_info=final_identity,
+                      messages=state["messages"], decoded_live_messages=state["decoded"],
                       decoded_reply_messages=state["replies"], read_requests=state["read_requests"],
                       note="訊息接收時間不等於設備採樣時間；旗標需實機斷電對照。")
         recorder.close()
@@ -413,7 +428,7 @@ def show_status(args):
                 snapshot = snapshots[-1]
                 stamp = snapshot.get("time_utc", "")
                 # Continue aging the view even if the collector stops writing.
-                signature = (stamp, bool(summaries), int(time.monotonic() // 10))
+                signature = (stamp, len(snapshots), bool(summaries), int(time.monotonic() // 10))
                 if signature != last_signature:
                     print("\n目前採集中文摘要（詳細資料仍保存在 JSONL）")
                     try:
@@ -434,6 +449,8 @@ def show_status(args):
                     if summaries:
                         print(format_event("summary", summaries[-1]), flush=True)
                     last_signature = signature
+            elif summaries:
+                print(format_event("summary", summaries[-1]), flush=True)
             elif not args.follow:
                 print("尚未收到第一筆摘要；請稍候。")
             if not args.follow or summaries:

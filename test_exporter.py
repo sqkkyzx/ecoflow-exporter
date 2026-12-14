@@ -299,6 +299,12 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(get("/readyz")[0], 200)
         first_body = get("/probe?sn=R655TEST1234")[1]
         second_body = get("/probe?sn=R654TEST5678")[1]
+        for response, model in ((first_body, "RIVER 3 UPS"), (second_body, "RIVER 3")):
+            info, = [s for f in text_string_to_metric_families(response.decode())
+                     for s in f.samples if s.name == "ecoflow_device_info"]
+            self.assertEqual(info.value, 1)
+            self.assertEqual(info.labels, dict(device="river3", model=model, series="RIVER 3",
+                                               identification="sn_prefix"))
         self.assertIn(b'probe_success{device="river3"} 1.0', first_body)
         self.assertIn(b'probe_success{device="river3"} 0.0', second_body)
         self.assertIn(b"# TYPE ecoflow_ac_output_energy_wh gauge", first_body)
@@ -307,6 +313,7 @@ class HTTPTests(unittest.TestCase):
         pool_body = get("/metrics")[1]
         self.assertIn(b"ecoflow_exporter_sessions 2\n", pool_body)
         self.assertNotIn(b"probe_success", pool_body)
+        self.assertNotIn(b"ecoflow_device_info", pool_body)
         self.assertNotIn(b"ecoflow_ac_output_energy_wh", pool_body)
         first._reset_connection()
         self.assertEqual(get("/readyz")[0], 503)

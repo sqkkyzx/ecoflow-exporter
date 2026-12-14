@@ -57,7 +57,7 @@ def merge_packet_fields(merged: dict, fields: dict) -> None:
 
 
 def missing_or_stale(snapshot: dict) -> str | None:
-    if snapshot.get("broker_connected") is not True:
+    if snapshot.get("broker_connected") is not True or snapshot.get("can_read") is False:
         return None
     fields = snapshot.get("fields", {})
     stale = False

@@ -1,4 +1,4 @@
-"""RIVER 3 cloud telemetry protocol, shared by the exporter and Mac probe.
+"""Device-aware cloud protocol, shared by the exporter and Mac probe.
 
 Schema: tolwi/hassio-ecoflow-cloud de02d680 (Apache-2.0); see NOTICE.
 Only the fixed /get read envelope can be encoded; no device controls.
@@ -11,8 +11,11 @@ import secrets
 import time
 import uuid
 
+from google.protobuf.empty_pb2 import Empty
 from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import DecodeError
 
+from device_models import DeviceIdentity, PRODUCTS
 from recovery import AC_OUTPUT_ENERGY_KEY, merge_packet_fields
 from vendor import ef_river3_pb2 as pb
 
@@ -47,35 +50,71 @@ def filtered(data: dict) -> dict:
     return result
 
 
-def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
-    """Preserve explicit zero/False readings and omit absent optional fields."""
+def _unpack(payload: bytes, sn: str | None = None):
     if len(payload) > 2_000_000:
-        return {}, [], "oversize"
+        return None, "oversize"
     try:
         obj = json.loads(payload)
     except (ValueError, UnicodeError):
         obj = None
     if isinstance(obj, dict):
-        if obj.get("operateType") == "latestQuotas":
-            data = obj.get("data", {})
-            return filtered(data.get("quotaMap", {})), [], "cached_snapshot"
-        return filtered(obj.get("params", {})), [], "json"
+        return obj, "cached_snapshot" if obj.get("operateType") == "latestQuotas" else "json"
     try:
         raw = base64.b64decode(payload, validate=True)
     except (ValueError, base64.binascii.Error):
         raw = payload
-    packet = pb.River3HeaderMessage()
     try:
-        packet.ParseFromString(raw)
-    except Exception:
-        return {}, [], "unrecognised"
+        headers = pb.River3HeaderMessage.FromString(raw).header
+    except DecodeError:
+        return None, "unrecognised"
+    if sn is not None:
+        # Topic routing is primary. Exclude explicitly mismatched device
+        # headers from both identification and telemetry, even in mixed batches.
+        headers = [h for h in headers if not h.device_sn or h.device_sn.upper() == sn]
+    return headers, "protobuf"
+
+
+def _body(header) -> bytes:
+    if header.enc_type == 1 and header.src != 32:
+        return bytes((value ^ header.seq) & 255 for value in header.pdata)
+    return header.pdata
+
+
+_RIVER3_REPORTS = {(254, 21): pb.River3DisplayPropertyUpload,
+                   (254, 22): pb.River3RuntimePropertyUpload}
+
+
+def _product_ids(headers):
+    # Only consider whole-device display/runtime reports, never battery pack
+    # fields, module identifiers or free-form strings. Check the inner wire
+    # format without interpreting measurements according to an unknown schema.
+    for header in headers:
+        command = (header.cmd_func, header.cmd_id)
+        if (command not in _RIVER3_REPORTS
+                or header.enc_type not in (0, 1) or not header.pdata
+                or not header.HasField("product_id") or header.product_id not in PRODUCTS):
+            continue
+        kind = _RIVER3_REPORTS[command] if PRODUCTS[header.product_id].codec == "river3" else Empty
+        try:
+            kind.FromString(_body(header))
+        except DecodeError:
+            continue
+        yield header.product_id
+
+
+def _river3(packet, encoding: str) -> tuple[dict, list[dict], str]:
+    if packet is None:
+        return {}, [], encoding
+    if encoding == "cached_snapshot":
+        data = packet.get("data")
+        return filtered(data.get("quotaMap", {}) if isinstance(data, dict) else {}), [], encoding
+    if encoding == "json":
+        return filtered(packet.get("params", {})), [], encoding
     merged, headers = {}, []
-    message_types = {(254, 21): pb.River3DisplayPropertyUpload,
-                     (254, 22): pb.River3RuntimePropertyUpload,
-                     (32, 2): pb.River3CMSHeartBeatReport}
+    message_types = {**_RIVER3_REPORTS, (32, 2): pb.River3CMSHeartBeatReport}
     bms_pairs = {(3, 1), (3, 2), (3, 30), (3, 50), (32, 1), (32, 3), (32, 50),
                  (32, 51), (32, 52), *((254, n) for n in range(24, 31))}
-    for header in packet.header:
+    for header in packet:
         kind = message_types.get((header.cmd_func, header.cmd_id))
         if (header.cmd_func, header.cmd_id) in bms_pairs:
             kind = pb.River3BMSHeartBeatReport
@@ -83,13 +122,9 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
             continue
         if header.enc_type not in {0, 1}:
             continue
-        pdata = header.pdata
-        if header.enc_type == 1 and header.src != 32:
-            pdata = bytes((value ^ header.seq) & 255 for value in pdata)
-        message = kind()
         try:
-            message.ParseFromString(pdata)
-        except Exception:
+            message = kind.FromString(_body(header))
+        except DecodeError:
             continue
         if kind is pb.River3DisplayPropertyUpload and message.HasField("display_statistics_sum"):
             # A record may name an output without supplying a reading. Only
@@ -115,6 +150,37 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
             metadata["device_time_raw"] = header.time_snap
         headers.append(metadata)
     return merged, headers, "protobuf"
+
+
+_DECODERS = {"river3": _river3}
+
+
+class DeviceDecoder:
+    """Identity and protocol selection for one device session, across reconnects."""
+
+    def __init__(self, sn: str):
+        self._sn = sn.strip().upper()
+        self.identity = DeviceIdentity.from_sn(self._sn)
+
+    @property
+    def can_read(self) -> bool:
+        return self.identity.codec in _DECODERS
+
+    def decode(self, payload: bytes, *, retained=False, reply=False) -> tuple[dict, list[dict], str]:
+        packet, encoding = _unpack(payload, self._sn)
+        if encoding == "protobuf" and not retained and not reply:
+            # Resolve the whole envelope before accepting any of its readings.
+            for product_id in _product_ids(packet):
+                self.identity = self.identity.observe(product_id)
+        decode = _DECODERS.get(self.identity.codec)
+        if decode is None:
+            return {}, [], encoding
+        return decode(packet, encoding)
+
+
+def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
+    """Stateless RIVER 3 decoder for callers that already know the protocol."""
+    return _river3(*_unpack(payload))
 
 
 def read_request(request_format: str = "json") -> str | bytes:
