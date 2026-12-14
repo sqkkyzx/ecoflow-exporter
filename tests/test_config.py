@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from config import Config, ConfigError, ServerConfig
+from ecoflow_exporter.config import Config, ConfigError, ServerConfig
 
 
 class TargetConfigTests(unittest.TestCase):
@@ -24,8 +24,8 @@ class TargetConfigTests(unittest.TestCase):
             "EXPORTER_TLS_ENABLED": "true", "EXPORTER_ALLOW_LEGACY_QUERY": "true",
         })
         with patch.object(Config, "from_env", side_effect=AssertionError), \
-                patch("config.env_secret", side_effect=AssertionError), \
-                patch("config.env_int", side_effect=AssertionError):
+                patch("ecoflow_exporter.config.env_secret", side_effect=AssertionError), \
+                patch("ecoflow_exporter.config.env_int", side_effect=AssertionError):
             target = Config.from_probe(self.params, settings)
         self.assertEqual(target, Config("13800000000", self.params["password"], "R655TEST1234",
                                         "ups-書房", "api-cn.ecoflow.com", "127.0.0.1", 9443,
@@ -35,10 +35,20 @@ class TargetConfigTests(unittest.TestCase):
 
     def test_settings_and_target_env_keep_separate_scopes(self):
         # Server startup never reads device credentials. Standalone targets don't need TLS or pool settings.
-        with patch("config.env_secret", side_effect=AssertionError):
+        with patch("ecoflow_exporter.config.env_secret", side_effect=AssertionError):
             self.assertEqual(ServerConfig.from_env(self.env), ServerConfig())
         standalone = Config.from_env({**self.env, "EXPORTER_TLS_ENABLED": "invalid", "ECOFLOW_MAX_SESSIONS": "0"})
         self.assertEqual(standalone, Config.from_probe(self.params, ServerConfig()))
+
+    def test_mqtt_credential_ttl_is_a_server_setting_shared_with_standalone_targets(self):
+        key = "ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS"
+        for env, expected in (({}, 86400), ({key: "0"}, 0), ({key: "3600"}, 3600), ({key: "604800"}, 604800)):
+            with self.subTest(expected=expected):
+                settings = ServerConfig.from_env(env)
+                self.assertEqual(settings.mqtt_credential_ttl_seconds, expected)
+                target = Config.from_probe(self.params, settings)
+                self.assertEqual(target.mqtt_credential_ttl_seconds, expected)
+                self.assertEqual(Config.from_env({**self.env, **env}), target)
 
     def test_probe_rejects_missing_credentials_without_fallback(self):
         with patch.dict("os.environ", self.env):
@@ -73,9 +83,12 @@ class TargetConfigTests(unittest.TestCase):
         for name, value in (("EXPORTER_PORT", "65536"), ("ECOFLOW_STALE_SECONDS", "9"),
                             ("ECOFLOW_READ_COOLDOWN_SECONDS", "4"), ("ECOFLOW_RECONNECT_MIN_SECONDS", "301"),
                             ("ECOFLOW_RECONNECT_MAX_SECONDS", "4"), ("ECOFLOW_AUTH_RETRY_SECONDS", "29"),
+                            ("ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS", "-1"),
+                            ("ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS", "604801"),
+                            ("ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS", "unknown"),
                             ("LOG_LEVEL", "INVALID_LOG_LEVEL")):
             for loader in (Config, ServerConfig):
-                with self.subTest(key=name, loader=loader.__name__), self.assertRaises(ConfigError):
+                with self.subTest(key=name, value=value, loader=loader.__name__), self.assertRaises(ConfigError):
                     loader.from_env({**self.env, name: value})
 
     def test_explicit_alias_never_echoes_credentials(self):

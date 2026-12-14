@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import probe
-import protocol
+from ecoflow_exporter import protocol
 from vendor import ef_river3_pb2 as pb
 
 
@@ -28,7 +28,7 @@ class ProbeTests(unittest.TestCase):
 
     def test_shared_protocol_and_schema(self):
         project = Path(__file__).resolve().parents[2]
-        self.assertEqual(Path(protocol.__file__).resolve(), project / "protocol.py")
+        self.assertEqual(Path(protocol.__file__).resolve(), project / "ecoflow_exporter" / "protocol.py")
         self.assertEqual(Path(pb.__file__).resolve(), project / "vendor" / "ef_river3_pb2.py")
         for name in ("DeviceDecoder", "filtered", "decode_message", "read_request", "app_client_id"):
             self.assertIs(getattr(probe, name), getattr(protocol, name))

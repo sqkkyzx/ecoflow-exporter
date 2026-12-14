@@ -2,7 +2,7 @@
 
 **English** · [简体中文](metrics.zh-CN.md) · [繁體中文](metrics.zh-TW.md) · [Home](../README.md)
 
-This reference covers **v0.5.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
+This reference covers **v0.6.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
 
 ## Endpoints and labels
 
@@ -97,7 +97,7 @@ increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 
 ## Session diagnostics on `/probe`
 
-Event history and diagnostic counters survive MQTT reconnects in the same device session. Idle eviction, a new session after a credential change or a process restart starts a fresh history. Unscraped events can then be lost.
+Event history and diagnostic counters survive MQTT credential refreshes and reconnects in the same device session. A new device session starts with a fresh history after idle eviction, a change of account or password, or a process restart. Unscraped events can then be lost.
 
 ### Collection diagnostics
 
@@ -106,7 +106,7 @@ Event history and diagnostic counters survive MQTT reconnects in the same device
 | `probe_success` | 1 when connected and subscribed with fresh, valid SOC and AC flag. A disconnected AC input (flag 0) can still yield 1. |
 | `ecoflow_collection_state{state="…"}` | One sample with value 1 for the current phase. See [states and actions](troubleshooting.md). |
 | `ecoflow_login_success` | App login status, 1 for success. |
-| `ecoflow_mqtt_connected` | 1 while connected to the MQTT broker. |
+| `ecoflow_mqtt_connected` | 1 while the shared MQTT connection is up, even if this device’s subscriptions failed. |
 | `ecoflow_mqtt_subscribed` | 1 once the broker accepts both subscriptions. |
 | `ecoflow_last_success_timestamp_seconds` | Latest valid SOC or AC flag update with both fields fresh. Omitted before the first success. Power and energy updates alone cannot advance it. |
 | `ecoflow_consecutive_failures` | Background failures since the last successful core readings. Staleness alone does not increment it. |
@@ -114,6 +114,8 @@ Event history and diagnostic counters survive MQTT reconnects in the same device
 | `ecoflow_mqtt_last_rejection_code{operation="…"}` | Codes from the latest rejection, only for rejected operations with a code. `connect` means connection, `property` live subscription and `get_reply` read-reply subscription. |
 
 ### Attempts, messages and reads
+
+Each device counts the shared login, credential and MQTT connection attempts it observes while in the pool. A device joining an existing connection can be ready with zero attempts. Devices sharing the connection can count the same retry. **Do not sum these counters across devices.** Retrying a single device’s subscriptions does not increment the reconnect counters.
 
 | Metric | What it counts |
 |---|---|
@@ -139,18 +141,22 @@ The MQTT reconnect reasons are `connect_failed`, `connect_timeout`, `connect_rej
 | `ecoflow_last_read_timestamp_seconds` | Time of the latest read attempt. |
 | `ecoflow_last_read_reason{reason="…"}` | 1 for the most recent trigger. Omitted before the first attempt, as is the timestamp. |
 
-After subscription on a supported device, missing or invalid SOC or AC flag triggers a read for `no_data`. Expired SOC, AC flag or previously reported AC input or output power triggers `stale_data`. A fresh valid source satisfies its group. Power fields that have never appeared do not trigger reads. The exporter sends only on-demand read-only Protobuf GETs. Each attempt starts a cooldown (`ECOFLOW_READ_COOLDOWN_SECONDS`, default 30 seconds), even if local enqueue fails.
+After subscription on a supported device, missing or invalid SOC or AC flag triggers a read for `no_data`. Expired SOC, AC flag or previously reported AC input or output power triggers `stale_data`. A fresh valid source satisfies its group. Power fields that have never appeared do not trigger reads. The exporter sends only on-demand read-only Protobuf GETs. Each attempt starts a cooldown (`ECOFLOW_READ_COOLDOWN_SECONDS`, default 30 seconds), even if local enqueue fails. The cooldown survives reconnection. While a GET awaits broker acknowledgement, only that device pauses further reads on this connection.
 
 ## Build and pool on `/metrics`
 
 | Metric | Meaning |
 |---|---|
 | `ecoflow_exporter_build_info` | 1 with `version`, `revision` and `python_version`. Releases include the full commit SHA. Source runs and builds without `VCS_REF` usually show `revision="unknown"`. |
+| `ecoflow_exporter_account_sessions` | Active account sessions, including those waiting to retry. |
+| `ecoflow_exporter_mqtt_connections` | Account sessions currently connected to MQTT. |
 | `ecoflow_exporter_sessions` | Number of device sessions currently in the pool. |
 | `ecoflow_exporter_sessions_created_total` | Sessions created since process start. |
 | `ecoflow_exporter_sessions_reused_total` | Requests that reused an existing session. |
 | `ecoflow_exporter_sessions_evicted_total` | Idle sessions evicted. |
 | `ecoflow_exporter_sessions_rejected_total` | Requests rejected because the pool was full. |
+
+For two devices sharing one healthy connection on an otherwise idle exporter, expect `ecoflow_exporter_sessions=2`, `ecoflow_exporter_account_sessions=1` and `ecoflow_exporter_mqtt_connections=1`. The pool exports these totals without account or device labels. Check `ecoflow_mqtt_subscribed` on each `/probe` to confirm both subscriptions for that device.
 
 Check for recent capacity problems with a separate `/metrics` scrape.
 

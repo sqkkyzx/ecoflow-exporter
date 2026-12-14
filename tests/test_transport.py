@@ -23,7 +23,7 @@ requires_openssl = unittest.skipUnless(shutil.which("openssl"), "requires openss
 
 
 def generate_tls(directory, *args, check=True):
-    script = Path(__file__).resolve().parent / "scripts" / "generate_tls.py"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "generate_tls.py"
     env = os.environ.copy()
     env.pop("EXPORTER_TLS_SERVER_NAME", None)
     return subprocess.run([sys.executable, "-B", script, *args], cwd=directory, check=check,
@@ -122,7 +122,7 @@ class ScrapeTransportTests(unittest.TestCase):
 
     @requires_openssl
     def test_exporter_generate_tls_only_creates_pair_and_cli_overrides_environment(self):
-        script = Path(__file__).resolve().with_name("exporter.py")
+        script = Path(__file__).resolve().parents[1] / "exporter.py"
         # Generation must not start a listener or validate unrelated exporter settings.
         env = dict(os.environ, EXPORTER_TLS_SERVER_NAME="env.invalid", EXPORTER_PORT="invalid")
         with tempfile.TemporaryDirectory() as directory:

@@ -2,7 +2,7 @@
 
 [English](migration.md) · **简体中文** · [繁體中文](migration.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.5.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
+[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.6.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
 
 ## 升级前
 
@@ -11,6 +11,16 @@
 3. 重启会重置会话计数和最近的 AC 事件，期间发生的变化可能漏报。已入库的历史样本仍保存在监控系统中。
 
 使用 `latest` 等浮动标签时，请在拉取前保留当前镜像，记录正在运行的镜像的实际仓库摘要。v0.1.1 的 Compose 文件将标签写死为 `latest`。回退时请将旧文件的 `image` 固定到已记录的摘要，例如 `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`。
+
+## 从 v0.5.0 升级到 v0.6.0
+
+沿用现有 Basic Auth 任务、SN、别名和告警规则。同一 exporter 进程内，API 主机、账号和密码均相同的设备改为共用一次云端登录和一条 MQTT 连接。`ECOFLOW_MAX_SESSIONS` 仍按设备计数。更换密码时，请为新旧设备会话并存预留名额，直至旧会话空闲回收。
+
+**逐台检查** `probe_success`。单台设备订阅被拒或超时时，其他设备仍可就绪。共享连接断开时，使用该连接的所有设备都会清空实时读数。重连后 AC 事件计数保留，下一次有效标志重新建立配对基准。
+
+在 `/metrics` 中对比 `ecoflow_exporter_sessions`（设备会话数）、`ecoflow_exporter_account_sessions`（账号会话数，含重试等待）和 `ecoflow_exporter_mqtt_connections`（已连接的账号会话数）。请勿跨设备汇总 `/probe` 中的登录、获取凭据和连接尝试次数，同一次操作可能在多台设备上计数。
+
+新增的 `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` 默认为 `86400`。旧版 Compose 文件沿用 exporter 默认值。如需调整，请参照 [compose.yaml](../compose.yaml) 将此变量传入容器。详见[重连和 MQTT 凭据](configuration.zh-CN.md#重连和-mqtt-凭据)。
 
 ## 从 v0.4.0 升级到 v0.5.0
 
@@ -34,12 +44,12 @@ v0.1.1 使用 URL 传递凭据。自 v0.2.0 起，`/probe` 默认要求 Basic Au
 
 **分步迁移。** 如果必须先升级 exporter，可在新版部署中临时设置 `EXPORTER_ALLOW_LEGACY_QUERY=true`。旧版 Compose 文件不会转发该开关。单次请求不能混用 URL 凭据和认证请求头。这个开关独立于 TLS。重新加载采集配置，确认目标 URL 仅保留 SN 等参数，已无账号和密码，然后设置 `EXPORTER_ALLOW_LEGACY_QUERY=false` 并重建 exporter。历史标签和访问日志不会自动清除。
 
-## 应用并验证 v0.5.0
+## 应用并验证 v0.6.0
 
 在部署目录的 `.env` 中更新 `EXPORTER_IMAGE` 一行，保留其他设置。在 Compose 目录执行命令。
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 ```
 
 下列每条命令都要沿用原来的项目名和 Compose 文件组合。原部署使用 [HTTPS 覆盖文件](../compose.https.yaml)时，请将下方所有 `docker compose` 换成 `docker compose -f compose.yaml -f compose.https.yaml`。如果未指定 `EXPORTER_TLS_ENABLED`，漏掉覆盖文件会使服务切回 HTTP。
@@ -51,7 +61,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.5.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
+如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.6.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
 
 ```promql
 up{job="ecoflow",instance="home-ups"}

@@ -4,12 +4,12 @@
 
 ## 建立環境與執行離線測試
 
-新環境可用與容器相同的 Python 3.12。安裝依賴後，測試使用合成資料與 mock，無須真實帳號、外部 MQTT 或鑰匙圈。根目錄的 unittest discovery 不會自動執行 Mac 工具測試。
+新環境可用與容器相同的 Python 3.12。安裝依賴後，測試使用合成資料與 mock，無須真實帳號、外部 MQTT 或鑰匙圈。Exporter 測試集中在 [tests/](../../tests/)，原來的 `discover -s .` 也能找到這組測試。Mac 工具測試要另外執行。
 
 ```sh
 python3 -m venv .agents/work/dev
 .agents/work/dev/bin/python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
-.agents/work/dev/bin/python -B -m unittest discover -s . -p 'test_*.py' -v
+.agents/work/dev/bin/python -B -m unittest discover -s tests -p 'test_*.py' -v
 .agents/work/dev/bin/python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py' -v
 ```
 
@@ -17,16 +17,19 @@ python3 -m venv .agents/work/dev
 
 | 檔案 | 主要覆蓋 |
 |---|---|
-| [test_config.py](../../test_config.py) | 服務設定和設備參數分離、區域、別名、密碼空白與錯誤遮蔽 |
-| [test_diagnostics.py](../../test_diagnostics.py) | 登入、憑據取得、MQTT 連線、訂閱拒絕、提早上報、資料新鮮度、失敗次數與版本資訊 |
-| [test_device_models.py](../../test_device_models.py) | 前綴與產品 ID、跨設備報頭、快取排除、衝突清值、重連與回收、無相容解碼器時停用補讀 |
-| [test_protocol.py](../../test_protocol.py) | CMS 巢狀電量、AC 輸出累計電量統計項、明確的零、混合封包衝突、缺值不刷新 |
-| [test_exporter.py](../../test_exporter.py) | 設定與遮蔽、TLS 與授權錯誤、HTTP、重連、補讀、120 秒邊界與單次快照 |
-| [test_ac_events.py](../../test_ac_events.py) | 7 秒中斷、去重、首次讀數、快取、過期、斷線、時鐘回撥、跨設備隔離與 TTL 回收 |
-| [test_metrics.py](../../test_metrics.py) | 有效來源、可用性、數值省略、單位和標籤 |
-| [test_pool.py](../../test_pool.py) | 滿載保護、503、回收、建立失敗回滾、併發停止與共用期限 |
-| [test_transport.py](../../test_transport.py) | HTTP 來源地址無關、自簽憑證產生與禁止覆寫、DNS／IP SAN、信任驗證、健康檢查、異常遮蔽 |
-| [test_live_smoke.py](../../test_live_smoke.py) | 合成 HTTP 回應、根證書、洩漏攔截、過期補讀與恢復驗收 |
+| [test_config.py](../../tests/test_config.py) | 服務設定和設備參數分離、區域、別名、密碼空白與錯誤遮蔽 |
+| [test_diagnostics.py](../../tests/test_diagnostics.py) | 登入、憑據取得、MQTT 連線、訂閱拒絕、提早上報、資料新鮮度、失敗次數與版本資訊 |
+| [test_device_models.py](../../tests/test_device_models.py) | 前綴與產品 ID、跨設備報頭、快取排除、衝突清值、重連與回收、無相容解碼器時停用補讀 |
+| [test_protocol.py](../../tests/test_protocol.py) | CMS 巢狀電量、AC 輸出累計電量統計項、明確的零、混合封包衝突、缺值不刷新 |
+| [test_exporter.py](../../tests/test_exporter.py) | 設定與遮蔽、TLS 與授權錯誤、HTTP、重連、補讀、120 秒邊界與單次快照 |
+| [test_ac_events.py](../../tests/test_ac_events.py) | 7 秒中斷、去重、首次讀數、快取、過期、斷線、時鐘回撥、跨設備隔離與 TTL 回收 |
+| [test_metrics.py](../../tests/test_metrics.py) | 有效來源、可用性、數值省略、單位和標籤 |
+| [test_account_pool.py](../../tests/test_account_pool.py) | 多設備同時首次抓取、登入共用、密碼和區域隔離、啟動失敗、閒置回收與停機 |
+| [test_account_recovery.py](../../tests/test_account_recovery.py) | 假時鐘、訂閱重試、延遲回呼、補讀隔離、憑據時效、API 限流與退避 |
+| [test_shared_broker.py](../../tests/test_shared_broker.py) | 回環 TLS、Paho 與 MQTT 3.1.1、動態加入和移除、拒絕、斷線換證及重新訂閱 |
+| [test_pool.py](../../tests/test_pool.py) | 滿載保護、503、回收、建立失敗回滾、併發停止與共用期限 |
+| [test_transport.py](../../tests/test_transport.py) | HTTP 來源地址無關、自簽憑證產生與禁止覆寫、DNS／IP SAN、信任驗證、健康檢查、異常遮蔽 |
+| [test_live_smoke.py](../../tests/test_live_smoke.py) | 合成 HTTP 回應、根證書、洩漏攔截、過期補讀與恢復驗收 |
 
 ### 型號與協議回歸
 
@@ -39,12 +42,12 @@ python3 -m venv .agents/work/dev
 
 ## Mac 採集工具
 
-[Mac 工具](../../probe/ecoflow-wifi-cloud-probe/README.md) 位於 `probe/ecoflow-wifi-cloud-probe/`。保留完整專案目錄，包括根目錄的 `vendor/`。若要確認獨立執行，在另一個乾淨環境只安裝該工具的 [requirements.txt](../../probe/ecoflow-wifi-cloud-probe/requirements.txt)，執行上方第二組測試。該環境無須 Prometheus 套件。
+[Mac 工具](../../probe/ecoflow-wifi-cloud-probe/README.md) 位於 `probe/ecoflow-wifi-cloud-probe/`。保留完整專案目錄，包括 [ecoflow_exporter/](../../ecoflow_exporter/) 與 [vendor/](../../vendor/)。若要確認獨立執行，在另一個乾淨環境只安裝該工具的 [requirements.txt](../../probe/ecoflow-wifi-cloud-probe/requirements.txt)，執行上方第二組測試。該環境無須 Prometheus 套件。
 
 | 模組 | 測試 |
 |---|---|
 | [probe.py](../../probe/ecoflow-wifi-cloud-probe/probe.py) 處理中國區 App 登入、MQTT 憑據、RIVER 3 Protobuf 解碼與按需 GET | [解碼、型號與快取](../../probe/ecoflow-wifi-cloud-probe/test_probe.py) |
-| [shared.py](../../probe/ecoflow-wifi-cloud-probe/shared.py) 匯入根目錄的協議、型號、唯讀 GET、有效性與補讀規則 | [讀取冷卻與欄位新鮮度](../../probe/ecoflow-wifi-cloud-probe/test_read_recovery.py) |
+| [shared.py](../../probe/ecoflow-wifi-cloud-probe/shared.py) 從 `ecoflow_exporter` 匯入協議、型號、唯讀 GET、有效性與補讀規則 | [讀取冷卻與欄位新鮮度](../../probe/ecoflow-wifi-cloud-probe/test_read_recovery.py) |
 | [credential_store.py](../../probe/ecoflow-wifi-cloud-probe/credential_store.py) 管理 macOS 鑰匙圈密碼 | [Keychain mock](../../probe/ecoflow-wifi-cloud-probe/test_credential_store.py) |
 | [profile_store.py](../../probe/ecoflow-wifi-cloud-probe/profile_store.py) 保存手機號與 SN 等本機設定 | [設定檔讀寫](../../probe/ecoflow-wifi-cloud-probe/test_profile_store.py) |
 | [console_view.py](../../probe/ecoflow-wifi-cloud-probe/console_view.py) 顯示繁體中文摘要 | [摘要、缺值與舊記錄回放](../../probe/ecoflow-wifi-cloud-probe/test_console_view.py) |
@@ -53,7 +56,7 @@ python3 -m venv .agents/work/dev
 
 ## AC 事件與可選範例
 
-[回放測試](../../test_ac_events.py) 在 0 秒與 15 秒抓取，分別於 3 秒和 10 秒送入斷開與恢復。即使兩次 AC 讀數都為 1，兩個計數器各應新增 1，最近中斷時長為 7 秒。部署和判讀方式見[告警說明](../../examples/ALERTS.md)與[儀表板說明](../../examples/GRAFANA.md)。
+[回放測試](../../tests/test_ac_events.py) 在 0 秒與 15 秒抓取，分別於 3 秒和 10 秒送入斷開與恢復。即使兩次 AC 讀數都為 1，兩個計數器各應新增 1，最近中斷時長為 7 秒。部署和判讀方式見[告警說明](../../examples/ALERTS.md)與[儀表板說明](../../examples/GRAFANA.md)。
 
 從倉庫根目錄執行。測試使用[合成序列](../../examples/vmalert.test.yml)，無須帳號、設備或通知服務。修改規則中的別名或門檻時，要同步更新測試。
 
@@ -69,7 +72,7 @@ vmalert-tool unittest -disableAlertgroupLabel -files=vmalert.test.yml
 
 ## Basic Auth 與傳輸驗證
 
-使用合成設備。[test_transport.py](../../test_transport.py) 會在臨時目錄執行[自簽工具](../../scripts/generate_tls.py)，未安裝 `openssl` 時會跳過相關測試。兩種 Compose 設定都要檢查。
+使用合成設備。[test_transport.py](../../tests/test_transport.py) 會在臨時目錄執行[自簽工具](../../scripts/generate_tls.py)，未安裝 `openssl` 時會跳過相關測試。兩種 Compose 設定都要檢查。
 
 ```sh
 docker compose config --quiet

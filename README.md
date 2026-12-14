@@ -17,9 +17,9 @@ Monitor **battery charge, AC input status, power and cumulative AC output energy
 
 ## Will it work with my device?
 
-| Device | Support in v0.5.0 |
+| Device | Support in v0.6.0 |
 |---|---|
-| RIVER 3 UPS (`R655`), mainland China | Battery charge, AC status, power and cumulative AC output energy observed on real devices |
+| RIVER 3 UPS (`R655`), mainland China | Battery charge, AC status, power and cumulative AC output energy observed in [earlier hardware tests](docs/development/validation.md) |
 | RIVER 3 (`R654`) | Experimental, pending hardware tests |
 | RIVER 3 Plus (`R631`), DELTA 2 (`R331`), RIVER 2 Pro (`R62`) | Model identification only. No live readings or on-demand reads |
 | Other serial number prefixes | No live readings. See [device compatibility](docs/devices.md) |
@@ -34,12 +34,12 @@ This example uses Docker Compose v2 with Prometheus or vmagent running directly 
 
 ### 1. Start the exporter
 
-Run these commands in a new, empty directory to download the Compose file and pin the image to v0.5.0. Keep your account, password and device serial number (SN) out of the exporter’s `.env`.
+Run these commands in an empty directory to use the v0.6.0 Compose file and image. Keep your account, password and device serial number (SN) out of the exporter’s `.env`. To test the source, [build locally](CONTRIBUTING.md#test-a-local-build).
 
 ```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.5.0/compose.yaml
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/compose.yaml
 cat > .env <<'EOF'
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -49,7 +49,7 @@ docker compose up -d --wait
 curl -fsS --noproxy '*' http://127.0.0.1:9098/healthz
 ```
 
-An `ok` response means the process is running. The first scrape of `/probe` starts the cloud login.
+An `ok` response means the process is running. The first `/probe` scrape starts the cloud login. Within one exporter process, devices using the same API host, account and password share that login and one MQTT connection. Each device has its own subscriptions, readings and AC event history.
 
 ### 2. Add one device
 
@@ -105,7 +105,7 @@ AC status comes from the device’s connection flag. A reading of `0 W`, missing
 
 ## Dashboard and alerts
 
-- Import the [v0.5.0 dashboard JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.5.0/examples/grafana.json) in Grafana, select the Prometheus-compatible data source holding these metrics, then select `ecoflow` and `home-ups`. [Import guide in Traditional Chinese](examples/GRAFANA.md)
+- Import the [v0.6.0 dashboard JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/examples/grafana.json) in Grafana, select the Prometheus-compatible data source holding these metrics, then select `ecoflow` and `home-ups`. [Import guide in Traditional Chinese](examples/GRAFANA.md)
 - [Eight alert rules](examples/ALERTS.md) cover AC interruptions, low battery and collection failures. Adjust the device aliases in the [rules file](examples/vmalert.yml) and configure notification routing.
 
 Both integrations are optional. The exporter does not install dashboards, load rules or send notifications.

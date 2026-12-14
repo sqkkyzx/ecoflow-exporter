@@ -23,7 +23,7 @@ The examples assume the first row. Adapt both scrape jobs and the address in the
 **HTTP carries the Basic Auth credentials unencrypted.** Use loopback or a trusted path protected end to end. For a remote scraper, prefer HTTPS.
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -47,7 +47,7 @@ Use an empty `secrets/exporter-tls` directory. Docker can create it when mountin
 ```sh
 docker run --rm --network none --user 0:0 \
   -v "$PWD/secrets/exporter-tls:/run/exporter-tls" \
-  ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0 \
+  ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0 \
   --generate-tls --server-name ecoflow-exporter
 ```
 
@@ -58,7 +58,7 @@ The generator runs as root and assigns the new key to `10001:10001` with mode `0
 ### Enable HTTPS and verify the name
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=true

@@ -8,11 +8,12 @@
 
 | 要改的行為 | 入口 | 主要驗證 |
 |---|---|---|
-| CLI、版本、設定、HTTP | [exporter.py](exporter.py)、[build_info.py](build_info.py)、[config.py](config.py)、[web.py](web.py) | [test_config.py](test_config.py)、[test_transport.py](test_transport.py) |
-| 登入、MQTT、會話生命週期 | [cloud.py](cloud.py)、[collector.py](collector.py)、[sessions.py](sessions.py) | [test_exporter.py](test_exporter.py)、[test_pool.py](test_pool.py)、[test_live_smoke.py](test_live_smoke.py) |
-| 協議解碼、唯讀請求 | [protocol.py](protocol.py)、[schema](vendor/ef_river3.proto) | [test_protocol.py](test_protocol.py) 的合成 Protobuf，覆蓋缺欄位、明確的 0 和巢狀欄位 |
-| 新鮮度、補讀、Prometheus 輸出 | [recovery.py](recovery.py)、[metrics.py](metrics.py) | [test_metrics.py](test_metrics.py)、[test_diagnostics.py](test_diagnostics.py) 與會話測試 |
-| AC 事件、告警與儀表板 | [collector.py](collector.py) 的 `_ACEvents`、[metrics.py](metrics.py)、[examples](examples/) | [事件回放](test_ac_events.py)、[規則測試](examples/vmalert.test.yml) |
+| CLI、版本、設定、HTTP | [exporter.py](exporter.py)、[build_info.py](ecoflow_exporter/build_info.py)、[config.py](ecoflow_exporter/config.py)、[web.py](ecoflow_exporter/web.py) | [test_config.py](tests/test_config.py)、[test_transport.py](tests/test_transport.py) |
+| 帳號登入、MQTT 與重試 | [cloud.py](ecoflow_exporter/cloud.py)、[account.py](ecoflow_exporter/account.py)、[mqtt_session.py](ecoflow_exporter/mqtt_session.py) | [test_account_recovery.py](tests/test_account_recovery.py)、[test_shared_broker.py](tests/test_shared_broker.py) |
+| 會話池與設備生命週期 | [collector.py](ecoflow_exporter/collector.py)、[sessions.py](ecoflow_exporter/sessions.py) | [test_exporter.py](tests/test_exporter.py)、[test_pool.py](tests/test_pool.py)、[test_account_pool.py](tests/test_account_pool.py)、[test_live_smoke.py](tests/test_live_smoke.py) |
+| 協議解碼、唯讀請求 | [protocol.py](ecoflow_exporter/protocol.py)、[schema](vendor/ef_river3.proto) | [test_protocol.py](tests/test_protocol.py) 的合成 Protobuf，覆蓋缺欄位、明確的 0 和巢狀欄位 |
+| 新鮮度、補讀、Prometheus 輸出 | [recovery.py](ecoflow_exporter/recovery.py)、[metrics.py](ecoflow_exporter/metrics.py) | [test_metrics.py](tests/test_metrics.py)、[test_diagnostics.py](tests/test_diagnostics.py) 與會話測試 |
+| AC 事件、告警與儀表板 | [collector.py](ecoflow_exporter/collector.py) 的 `_ACEvents`、[metrics.py](ecoflow_exporter/metrics.py)、[examples](examples/) | [事件回放](tests/test_ac_events.py)、[規則測試](examples/vmalert.test.yml) |
 | Mac 探測、摘要、鑰匙圈 | [probe](probe/ecoflow-wifi-cloud-probe/README.md) | 該目錄的 `test_*.py` |
 | 部署、抓取、發布 | [Compose](compose.yaml)、[vmagent](vmagent.yml)、[Dockerfile](Dockerfile)、[Actions](.github/workflows/publish-container.yml) | 配置解析、容器啟動、HTTP 和標籤檢查 |
 
@@ -25,11 +26,11 @@
 - AC 變化在接收時記錄。收到第一個有效值時只建立基準。中斷後不可跨越失聯或過期區間配對。設備會話內 MQTT 重連保留歷史，回收或程序重啟才重新累計。範例規則和儀表板獨立於 exporter，不自動部署。
 - 正式入口是 `SessionPool`。設備指標在 `/probe`，池統計與版本在 `/metrics`。維持相同目標併發抓取只建立一條會話。變更名稱、單位、標籤或查詢參數時，同步更新範例、遷移說明與測試。
 - 設備診斷的狀態、失敗原因與訂閱項目只用固定值。不得將原始雲端訊息放入標籤或日誌。只有核心資料更新且電量與 AC 都新鮮時才能刷新最近成功時間。保持原有重連總數與按原因分組的計數之和相同。
-- 兩個入口共用 [協議與唯讀請求](protocol.py)、[補讀與有效性判斷](recovery.py) 和根目錄的 `vendor/`。Mac 工具以 [shared.py](probe/ecoflow-wifi-cloud-probe/shared.py) 匯入，無須安裝 Prometheus 套件。更新第三方 schema 時保留 [NOTICE](NOTICE) 與 [授權](vendor/LICENSE)，勿直接手改生成的 `*_pb2.py`。
+- 兩個入口共用 [協議與唯讀請求](ecoflow_exporter/protocol.py)、[補讀與有效性判斷](ecoflow_exporter/recovery.py) 和根目錄的 `vendor/`。Mac 工具以 [shared.py](probe/ecoflow-wifi-cloud-probe/shared.py) 匯入，無須安裝 Prometheus 套件。更新第三方 schema 時保留 [NOTICE](NOTICE) 與 [授權](vendor/LICENSE)，勿直接手改生成的 `*_pb2.py`。
 
 ## 本機資料與憑據
 
-- vmagent／Prometheus 透過 Basic Auth 傳入帳號和密碼，支援明文與憑據檔。Exporter 不持久化帳密。`sn` 是普通目標標籤，採集端複製到 `__param_sn` 並保留原標籤。Exporter 不重複輸出 `sn`。HTTP、HTTPS 由使用者選擇，不做來源 IP 或網段推斷。修改時驗證 [傳輸測試](test_transport.py)、基礎 Compose 與 [HTTPS 覆蓋檔](compose.https.yaml)，確認帳密不出現在抓取 URL 或最終標籤。
+- vmagent／Prometheus 透過 Basic Auth 傳入帳號和密碼，支援明文與憑據檔。Exporter 不持久化帳密。`sn` 是普通目標標籤，採集端複製到 `__param_sn` 並保留原標籤。Exporter 不重複輸出 `sn`。HTTP、HTTPS 由使用者選擇，不做來源 IP 或網段推斷。修改時驗證 [傳輸測試](tests/test_transport.py)、基礎 Compose 與 [HTTPS 覆蓋檔](compose.https.yaml)，確認帳密不出現在抓取 URL 或最終標籤。
 - [自簽工具](scripts/generate_tls.py) 在部署前執行，私鑰保留在 exporter 主機。測試產證時用臨時目錄，避免碰觸部署用的 `secrets/`。校驗 SAN 和憑證信任，確認錯誤名稱和未受信任的憑證均無法抓取。
 - 臨時腳本、草稿、調查筆記、虛擬環境、樣本、測試輸出和交付包放在根目錄 `.agents/`。按用途放入 `notes/`、`work/`、`probe/results/`、`validation/` 或 `artifacts/`。不要強制加入 Git，也不要放進 Docker build context、CI artifact 或發布包。
 - 本機持久設定 `config/profile.json` 只存手機號、SN、區域和格式版本，權限為 `0600`。Mac App 密碼由鑰匙圈管理。保留已有設定和實測記錄，日常測試使用合成資料與 mock。
@@ -43,11 +44,11 @@
 ```sh
 python3 -m venv .agents/work/dev
 .agents/work/dev/bin/python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
-.agents/work/dev/bin/python -B -m unittest discover -s . -p 'test_*.py' -q
+.agents/work/dev/bin/python -B -m unittest discover -s tests -p 'test_*.py' -q
 .agents/work/dev/bin/python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py' -q
 ```
 
-- 根目錄的 unittest discovery 不會涵蓋 Mac 測試。按改動範圍選擇測試，共用邏輯變更要跑兩組。測試勿依賴真實帳號、外部 MQTT 或鑰匙圈。
+- `tests/` 的 unittest discovery 不會涵蓋 Mac 測試。按改動範圍選擇測試，共用邏輯變更要跑兩組。測試勿依賴真實帳號、外部 MQTT 或鑰匙圈。
 - 部署改動用 `docker compose config --quiet` 檢查。測本地程式碼時先用 `docker build -t ecoflow-exporter:local .` 自建映像。倉庫的 Compose 預設拉取 GHCR，無法驗證尚未發布的程式碼。
 - [實機腳本](validation/live_smoke.py) 使用真實憑據並連線雲端，只在實機測試任務中執行。分別記錄 HTTP 可抓取、登入、訂閱、即時 SOC／AC、過期恢復和實際掉電對照。缺少哪一層的證據就明確標示，禁止關閉 TLS 驗證來通過測試。
 

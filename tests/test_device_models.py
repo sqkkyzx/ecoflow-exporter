@@ -5,12 +5,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from collector import Collector
-from config import Config, ServerConfig
-from metrics import collection_state, render_metrics
-from protocol import DeviceDecoder
-from recovery import missing_or_stale
-from sessions import SessionPool
+from ecoflow_exporter.collector import Collector
+from ecoflow_exporter.config import Config, ServerConfig
+from ecoflow_exporter.metrics import collection_state, render_metrics
+from ecoflow_exporter.protocol import DeviceDecoder
+from ecoflow_exporter.recovery import missing_or_stale
+from ecoflow_exporter.sessions import SessionPool
 from vendor import ef_river3_pb2 as pb
 
 
@@ -174,16 +174,19 @@ class DeviceModelTests(unittest.TestCase):
                 client = Mock()
                 c = Collector(Config("test", "unused", prefix + "TEST1234"), api=object(),
                               mqtt_factory=Mock(return_value=client))
-                def subscribed():
+                def loop(timeout):
+                    if client.loop.call_count > 1:
+                        return 1
                     ok = SimpleNamespace(is_failure=False)
                     client.on_connect(client, None, None, ok, None)
                     client.on_subscribe(client, None, 1, [ok, ok], None)
                     if prefix == "R655":
                         c.receive(packet(report(17409)))
-                client.loop_start.side_effect = subscribed
-                c.stop_event.wait = Mock(side_effect=lambda _: c.stop_event.set())
-                c._session("1", ("broker.example.invalid", 8883, "test", "unused"))
-                c.stop_event.wait.assert_called_once()
+                    return 0
+                client.subscribe.return_value = (0, 1)
+                client.loop.side_effect = loop
+                c.account._session("1", ("broker.example.invalid", 8883, "test", "unused"))
+                self.assertEqual(client.loop.call_count, 2)
                 client.subscribe.assert_called_once()
                 client.publish.assert_not_called()
                 self.assertEqual(c.counters["reads_no_data"], 0)

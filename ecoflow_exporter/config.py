@@ -8,6 +8,7 @@ import re
 
 _CN_HOST = "api-cn.ecoflow.com"
 API_HOSTS = frozenset({_CN_HOST, "api.ecoflow.com", "api-e.ecoflow.com"})
+MAX_DEVICE_SESSIONS = 1024
 
 
 class ConfigError(ValueError):
@@ -80,6 +81,8 @@ def _runtime_options(env: dict) -> dict:
         reconnect_min_seconds=minimum,
         reconnect_max_seconds=maximum,
         auth_retry_seconds=env_int("ECOFLOW_AUTH_RETRY_SECONDS", ServerConfig.auth_retry_seconds, 30, 86400, env),
+        mqtt_credential_ttl_seconds=env_int("ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS",
+                                            ServerConfig.mqtt_credential_ttl_seconds, 0, 604800, env),
         log_level=level,
     )
 
@@ -102,6 +105,7 @@ class ServerConfig:
     allow_legacy_query: bool = False
     tls_cert_file: str = ""
     tls_key_file: str = ""
+    mqtt_credential_ttl_seconds: int = 86400
 
     @classmethod
     def from_env(cls, env=None):
@@ -120,7 +124,7 @@ class ServerConfig:
         return cls(
             **_runtime_options(env),
             session_ttl_seconds=env_int("ECOFLOW_SESSION_TTL_SECONDS", cls.session_ttl_seconds, 30, 86400, env),
-            max_sessions=env_int("ECOFLOW_MAX_SESSIONS", cls.max_sessions, 1, 1024, env),
+            max_sessions=env_int("ECOFLOW_MAX_SESSIONS", cls.max_sessions, 1, MAX_DEVICE_SESSIONS, env),
             allow_legacy_query=legacy,
             tls_cert_file=cert,
             tls_key_file=key,
@@ -144,6 +148,7 @@ class Config:
     reconnect_max_seconds: int = ServerConfig.reconnect_max_seconds
     auth_retry_seconds: int = ServerConfig.auth_retry_seconds
     log_level: str = ServerConfig.log_level
+    mqtt_credential_ttl_seconds: int = ServerConfig.mqtt_credential_ttl_seconds
 
     @classmethod
     def _target(cls, account: str, password: str, sn: str, device_name: str, api_host: str, **runtime):
@@ -194,6 +199,7 @@ class Config:
             reconnect_min_seconds=settings.reconnect_min_seconds,
             reconnect_max_seconds=settings.reconnect_max_seconds,
             auth_retry_seconds=settings.auth_retry_seconds,
+            mqtt_credential_ttl_seconds=settings.mqtt_credential_ttl_seconds,
             log_level=settings.log_level,
         )
         if "device_name" in params:

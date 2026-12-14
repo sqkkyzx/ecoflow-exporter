@@ -1,6 +1,6 @@
 # EcoFlow 告警範例
 
-[vmalert.yml](vmalert.yml) 包含 8 條告警規則。適用於 v0.2.0 至 v0.5.0 的 `/probe` 指標和 [vmagent 範例](../vmagent.yml)。預設每 15 秒抓取和評估一次。Exporter 提供指標，vmalert 或 Prometheus 評估規則，Alertmanager 負責通知。
+[vmalert.yml](vmalert.yml) 包含 8 條告警規則。適用於 v0.2.0 至 v0.6.0 的 `/probe` 指標和 [vmagent 範例](../vmagent.yml)。預設每 15 秒抓取和評估一次。Exporter 提供指標，vmalert 或 Prometheus 評估規則，Alertmanager 負責通知。
 
 ## 啟用前核對
 

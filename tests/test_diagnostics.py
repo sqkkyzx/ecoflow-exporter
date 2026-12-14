@@ -9,12 +9,12 @@ from unittest.mock import Mock, patch
 
 from prometheus_client.parser import text_string_to_metric_families
 
-import build_info
-from cloud import CloudAPI, CloudError
-from collector import Collector
-from config import Config, ServerConfig
-from metrics import render_metrics
-from sessions import SessionPool
+from ecoflow_exporter import build_info
+from ecoflow_exporter.cloud import CloudAPI, CloudError
+from ecoflow_exporter.collector import Collector
+from ecoflow_exporter.config import Config, ServerConfig
+from ecoflow_exporter.metrics import render_metrics
+from ecoflow_exporter.sessions import SessionPool
 
 
 def samples(body):
@@ -33,6 +33,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.api.login.return_value = ("FAKE_TOKEN", "1234567890")
         self.api.certification.return_value = ("broker.example.invalid", 8883, "FAKE_USER", "FAKE_SECRET")
         self.client = Mock()
+        self.client.subscribe.return_value = (0, 1)
         self.collector = Collector(self.config, api=self.api, clock=lambda: self.now,
                                    mqtt_factory=lambda **kw: self.client)
         self.pool = SessionPool(ServerConfig(), collector_factory=lambda cfg: self.collector)
@@ -58,14 +59,14 @@ class DiagnosticsTests(unittest.TestCase):
 
     def run_attempts(self, count=1):
         # Fake callbacks finish synchronously. Bound the outer loop at retry waits.
-        stop = self.collector.stop_event
+        stop = self.collector.account.stop_event
         def wait(delay):
             if stop.wait.call_count >= count:
                 stop.set()
             return stop.is_set()
         with patch.object(stop, "wait", side_effect=wait) as waits, \
                 self.assertLogs("ecoflow_exporter", level="WARNING") as logs:
-            self.collector._run()
+            self.collector.account.run()
         self.assertEqual(waits.call_count, count)
         text = "\n".join(logs.output) + render_metrics(self.pool.snapshot(self.config)).decode()
         for secret in (self.config.account, self.config.password, self.config.sn, "FAKE_TOKEN", "1234567890",
@@ -151,7 +152,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn("FAKE_PASSWORD", str(error.exception))
 
     def test_connect_rejection_retains_code_without_changing_retry(self):
-        self.client.loop_start.side_effect = lambda: self.connect(135)
+        self.client.loop.side_effect = lambda timeout: self.connect(135)
         self.client.disconnect.side_effect = self.disconnect
         self.run_attempts(2)
         self.state("connect_rejected")
@@ -165,8 +166,8 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_first_rejected_snapshot_is_complete_before_supervisor_resumes(self):
         seen = []
-        def callback():
-            if self.client.loop_start.call_count == 1:
+        def callback(timeout):
+            if self.client.loop.call_count == 1:
                 self.connect(135)
             else:
                 self.connect()
@@ -174,7 +175,7 @@ class DiagnosticsTests(unittest.TestCase):
             seen.append(self.collector.snapshot())
             self.disconnect()
             seen.append(self.collector.snapshot())
-        self.client.loop_start.side_effect = callback
+        self.client.loop.side_effect = callback
         self.client.disconnect.side_effect = self.disconnect
         self.run_attempts(2)
         for index, snapshot in enumerate(seen):
@@ -188,10 +189,11 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(self.value("consecutive_failures"), 2)
 
     def test_suback_reports_failed_operation_only_and_does_not_leak_topic(self):
-        def reject():
+        def reject(timeout):
             self.connect()
             self.subscribe(1, 128)
-        self.client.loop_start.side_effect = reject
+            self.disconnect()
+        self.client.loop.side_effect = reject
         self.client.disconnect.side_effect = self.disconnect
         log = self.run_attempts()
         self.assertIn("operation=get_reply code=128", log)
@@ -204,15 +206,15 @@ class DiagnosticsTests(unittest.TestCase):
         self.api.certification.side_effect = [self.api.certification.return_value,
                                               CloudError("certification", "network"),
                                               self.api.certification.return_value]
-        def callback():
+        def callback(timeout):
             self.connect()
-            if self.client.loop_start.call_count == 1:
+            if self.client.loop.call_count == 1:
                 self.subscribe(128, 128)
             else:
                 self.subscribe(1, 1)
                 self.live(cms_batt_soc=74, plug_in_info_ac_charger_flag=1)
-                self.disconnect()
-        self.client.loop_start.side_effect = callback
+            self.disconnect()
+        self.client.loop.side_effect = callback
         self.run_attempts(4)
         self.state("disconnected")
         self.assertEqual(self.value("mqtt_reconnects_total"), 2)
@@ -226,10 +228,13 @@ class DiagnosticsTests(unittest.TestCase):
 
     def test_transport_error_and_timeout_causes(self):
         self.client.connect.side_effect = [socket.gaierror("FAKE_USER"), TimeoutError("FAKE_PASSWORD"), None]
-        self.client.loop_start.side_effect = self.connect
-        self.collector.monotonic = Mock(side_effect=[1, 2, 4, 5, 36])
+        self.collector.account.monotonic = lambda: self.now
+        def no_connack(timeout):
+            self.now += 31
+            return 0
+        self.client.loop.side_effect = no_connack
         self.run_attempts(3)
-        self.state("subscription_timeout")
+        self.state("connect_timeout")
         self.assertEqual(self.value("mqtt_reconnects_by_reason_total", reason="connect_failed"), 1)
         self.assertEqual(self.value("mqtt_reconnects_by_reason_total", reason="connect_timeout"), 1)
         self.assertEqual(self.value("consecutive_failures"), 3)
@@ -237,10 +242,10 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(self.api.certification.call_count, 1)
 
     def test_disconnect_before_suback_is_neither_a_login_failure_nor_a_rejection(self):
-        def callback():
+        def callback(timeout):
             self.connect()
             self.disconnect()
-        self.client.loop_start.side_effect = callback
+        self.client.loop.side_effect = callback
         self.run_attempts()
         self.state("subscription_failed")
         self.assertEqual(self.value("auth_errors_total"), 0)
@@ -250,7 +255,7 @@ class DiagnosticsTests(unittest.TestCase):
         c = self.collector
         c._record_failure("connect_failed")
         seen = []
-        def callback():
+        def callback(timeout):
             self.connect()
             self.live(cms_batt_soc=0, plug_in_info_ac_charger_flag=0)
             seen.append(c.snapshot())
@@ -258,7 +263,7 @@ class DiagnosticsTests(unittest.TestCase):
             self.subscribe(1, 1)
             seen.append(c.snapshot())
             self.disconnect()
-        self.client.loop_start.side_effect = callback
+        self.client.loop.side_effect = callback
         self.run_attempts()
         before, after = seen
         self.assertIsNone(before["last_success_timestamp"])

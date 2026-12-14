@@ -2,11 +2,11 @@
 
 **English** · [简体中文](devices.zh-CN.md) · [繁體中文](devices.zh-TW.md) · [Home](../README.md)
 
-## Monitoring with v0.5.0
+## Monitoring with v0.6.0
 
 Check the model, serial number (SN) and account region in the EcoFlow app. Configure each device manually in the [scraper](configuration.md) using the full SN. The prefixes below are for checking compatibility. The exporter does not list devices in your account.
 
-| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.5.0 |
+| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.6.0 |
 |---|---|---|---|
 | `R655` | RIVER 3 UPS | RIVER 3 | Enabled. Battery charge, AC status, power and cumulative AC output energy observed on mainland China devices. |
 | `R654` | RIVER 3 | RIVER 3 | Enabled experimentally. Compatibility has yet to be verified on hardware. |

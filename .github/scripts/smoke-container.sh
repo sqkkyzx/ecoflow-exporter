@@ -45,6 +45,8 @@ for scheme in http https; do
   done
   "${request[@]}" -f "$url/metrics" > "$work/metrics"
   grep -Fx 'ecoflow_exporter_sessions 0' "$work/metrics"
+  grep -Fx 'ecoflow_exporter_account_sessions 0' "$work/metrics"
+  grep -Fx 'ecoflow_exporter_mqtt_connections 0' "$work/metrics"
   grep -Ex 'ecoflow_exporter_build_info\{version="[^"]+",revision="(unknown|[0-9a-f]{40})",python_version="[^"]+"\} 1' "$work/metrics"
   if [[ -n "${GITHUB_SHA:-}" ]]; then
     grep -Fq "revision=\"$GITHUB_SHA\"" "$work/metrics"

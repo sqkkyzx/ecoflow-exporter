@@ -12,9 +12,9 @@ import socket
 import ssl
 import urllib.parse
 
-from config import BasicAuthError, Config, ConfigError, ServerConfig
-from metrics import render_metrics
-from sessions import SessionPool, SessionPoolFull, SessionPoolStopped
+from .config import BasicAuthError, Config, ConfigError, ServerConfig
+from .metrics import render_metrics
+from .sessions import SessionPool, SessionPoolFull, SessionPoolStopped
 
 LOG = logging.getLogger("ecoflow_exporter")
 

@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from config import Config
+from .config import Config
 
 
 class CloudError(RuntimeError):
@@ -64,7 +64,7 @@ class CloudAPI:
             with self.opener.open(request, timeout=20) as response:
                 raw = response.read(2_000_001)
         except urllib.error.HTTPError as exc:
-            raise CloudError(stage, f"http_{exc.code}", exc.code in {401, 403, 429}) from None
+            raise CloudError(stage, f"http_{exc.code}", exc.code in {401, 403}) from None
         except OSError as exc:
             raise CloudError(stage, transport_error_code(exc)) from None
         if len(raw) > 2_000_000:
@@ -76,7 +76,7 @@ class CloudAPI:
         if not isinstance(result, dict):
             raise CloudError(stage, "invalid_shape")
         if str(result.get("code")) != "0":
-            raise CloudError(stage, "api_rejected" if "code" in result else "missing_code", auth=True)
+            raise CloudError(stage, "api_rejected" if "code" in result else "missing_code", auth="code" in result)
         return result.get("data")
 
     def login(self) -> tuple[str, str]:

@@ -15,8 +15,22 @@ WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
-COPY --chown=10001:10001 exporter.py protocol.py device_models.py recovery.py metrics.py ./
-COPY --chown=10001:10001 build_info.py config.py cloud.py collector.py sessions.py web.py ./
+COPY --chown=10001:10001 exporter.py ./
+COPY --chown=10001:10001 \
+    ecoflow_exporter/__init__.py \
+    ecoflow_exporter/account.py \
+    ecoflow_exporter/build_info.py \
+    ecoflow_exporter/cloud.py \
+    ecoflow_exporter/collector.py \
+    ecoflow_exporter/config.py \
+    ecoflow_exporter/device_models.py \
+    ecoflow_exporter/metrics.py \
+    ecoflow_exporter/mqtt_session.py \
+    ecoflow_exporter/protocol.py \
+    ecoflow_exporter/recovery.py \
+    ecoflow_exporter/sessions.py \
+    ecoflow_exporter/web.py \
+    ./ecoflow_exporter/
 COPY --chown=10001:10001 scripts/generate_tls.py ./scripts/
 COPY --chown=10001:10001 LICENSE NOTICE ./
 COPY --chown=10001:10001 vendor/ ./vendor/

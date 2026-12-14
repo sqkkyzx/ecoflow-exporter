@@ -3,13 +3,13 @@ from pathlib import Path
 import platform
 import re
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 
 def _revision() -> str:
     # Source checkouts and ad-hoc builds need neither a git executable nor .git.
     try:
-        value = Path(__file__).with_name("REVISION").read_text(encoding="ascii").strip()
+        value = (Path(__file__).resolve().parents[1] / "REVISION").read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
         return "unknown"
     return value if re.fullmatch(r"[a-f0-9]{40}", value) else "unknown"

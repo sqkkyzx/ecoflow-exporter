@@ -59,7 +59,7 @@ Read the current `state` label. For a fleet view, use `ecoflow_collection_state{
 | `certification_failed` | Login completed but MQTT credentials were unavailable. Check API reachability and account access. |
 | `connect_failed`, `connect_timeout` | The MQTT connection failed or timed out. Check DNS, outbound TLS access to the broker, local time and trusted roots. |
 | `connect_rejected` | The broker rejected the connection. Check the rejection code for `operation="connect"`. |
-| `subscription_failed`, `subscription_timeout` | The connection ended before subscription completed or no acknowledgement arrived in time. Check connection stability and reconnect reasons. |
+| `subscription_failed`, `subscription_timeout` | The subscription request failed, the connection dropped before acknowledgement or the reply timed out. Check whether other devices on the same account are still ready. |
 | `subscription_rejected` | Check which operation was rejected, then verify the region, SN and the account's access to that device. This alone cannot establish a password error. |
 | `unsupported_model` | The subscription succeeded but the SN prefix does not enable telemetry. Check the [device table](devices.md). A product ID alone cannot enable readings. |
 | `model_conflict` | Known model identifiers disagree. Verify the SN against the device and correct any target error. A conflict persists across MQTT reconnects until the session is retired. |
@@ -77,15 +77,20 @@ ecoflow_mqtt_last_rejection_code{job="ecoflow",instance="home-ups"}
 
 `property` refers to live reports. Code 128 for `get_reply` means the broker refused the read-reply subscription. A rejection code or `ecoflow_last_failure_timestamp_seconds` can remain visible after recovery. Check the current state and `ecoflow_last_success_timestamp_seconds` before treating it as an active failure.
 
+### One device or the whole account?
+
+- **One device fails.** If another device sharing the connection stays ready, check the affected SN and its permissions. For a rejected subscription, the exporter delays that device’s retry by `ECOFLOW_AUTH_RETRY_SECONDS` (default 300 seconds). If the request times out or cannot enter the local queue, the exporter backs off for that device only. A silent device has its own read cooldown.
+- **All devices fail.** If the broker explicitly rejects subscriptions for every active device on the connection, the exporter refreshes MQTT credentials and reconnects subject to the authentication cooldown. For `connect_rejected` codes 134 and 135, it first tries the existing login token. Check [credential and retry settings](configuration.md#reconnects-and-mqtt-credentials). A shared disconnect clears live readings for every device on that connection. Wait for fresh reports after reconnection.
+
 ### Check the model when readings are blocked
 
-In **v0.5.0**, `unsupported_model` and `model_conflict` both give `probe_success=0`. The exporter omits physical readings and sends no GETs. Check the `identification` label on `ecoflow_device_info`.
+Since **v0.5.0**, `unsupported_model` and `model_conflict` both give `probe_success=0`. The exporter omits physical readings and sends no GETs. Check the `identification` label on `ecoflow_device_info`.
 
 ```promql
 ecoflow_device_info{job="ecoflow",instance="home-ups"}
 ```
 
-If the model query returns no results, check `ecoflow_exporter_build_info` on `/metrics`. **v0.4.0** has no model metric or model states. On **v0.5.0**, confirm that the scraper keeps the metric and that you selected the correct device job.
+If the model query returns no results, check `ecoflow_exporter_build_info` on `/metrics`. **v0.4.0** has no model metric or model states. On **v0.5.0** or later, confirm that the scraper keeps the metric and that you selected the correct device job.
 
 ## 4. Which field is missing?
 

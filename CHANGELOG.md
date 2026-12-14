@@ -2,6 +2,14 @@
 
 [Upgrade guide](docs/migration.md) · [升级与迁移](docs/migration.zh-CN.md) · [升級與遷移](docs/migration.zh-TW.md) · [Release downloads](https://github.com/sqkkyzx/ecoflow-exporter/releases)
 
+## v0.6.0 · 2026-12-15
+
+- Devices with the same API host, account and password share one app login and MQTT connection per exporter process. Device capacity, idle expiry and event history still apply per SN.
+- Retry individual subscriptions independently. A shared disconnect clears live readings for every affected device and breaks AC event pairing.
+- Refresh MQTT credentials on authorization rejection or before reconnecting with old credentials. The new `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` defaults to 86400. Stable connections stay open. Network retries use bounded exponential backoff with jitter.
+- Added `ecoflow_exporter_account_sessions` and `ecoflow_exporter_mqtt_connections` on `/metrics`. See the [upgrade guide](docs/migration.md) before aggregating per-device counters.
+- Moved runtime modules into [ecoflow_exporter/](ecoflow_exporter/) and offline exporter tests into [tests/](tests/). The CLI remains `python exporter.py`. Update direct imports of internal modules, for example `from ecoflow_exporter.config import Config`.
+
 ## v0.5.0 · 2026-12-14
 
 - Added a model hint and its source in `ecoflow_device_info`, the Mac probe and the Grafana dashboard.

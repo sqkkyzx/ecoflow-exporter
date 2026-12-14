@@ -2,7 +2,7 @@
 
 [English](metrics.md) · **简体中文** · [繁體中文](metrics.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-本文适用于 **v0.5.0**。用 `up` 检查抓取是否成功，用 `probe_success` 检查设备是否就绪，再用 `ecoflow_metric_available` 检查单个读数。检查失败时请参阅[故障排查](troubleshooting.zh-CN.md)。
+本文适用于 **v0.6.0**。用 `up` 检查抓取是否成功，用 `probe_success` 检查设备是否就绪，再用 `ecoflow_metric_available` 检查单个读数。检查失败时请参阅[故障排查](troubleshooting.zh-CN.md)。
 
 ## 端点和标签
 
@@ -97,7 +97,7 @@ increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 
 ## `/probe` 会话诊断
 
-同一个设备会话内，MQTT 重连会保留事件历史和诊断计数。空闲回收、凭据变更新建会话或进程重启后重新记录。若事件尚未被抓取，则可能丢失。
+同一个设备会话内，MQTT 凭据刷新和重连会保留事件历史和诊断计数。空闲回收、更换账号或密码、进程重启后，新会话从头记录，尚未抓取的事件可能丢失。
 
 ### 采集诊断
 
@@ -106,7 +106,7 @@ increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 | `probe_success` | 已连接并完成订阅，且 SOC 和 AC 标志均有效、未过期时为 1。AC 未接入（标志为 0）时也可就绪。 |
 | `ecoflow_collection_state{state="…"}` | 当前阶段对应一条值为 1 的样本。参阅[状态和处理建议](troubleshooting.zh-CN.md)。 |
 | `ecoflow_login_success` | App 登录状态，成功时为 1。 |
-| `ecoflow_mqtt_connected` | 已连接到 MQTT 服务器时为 1。 |
+| `ecoflow_mqtt_connected` | 账号的 MQTT 连接正常时为 1。即使本设备订阅失败，该值也可为 1。 |
 | `ecoflow_mqtt_subscribed` | MQTT 服务器已接受两项订阅时为 1。 |
 | `ecoflow_last_success_timestamp_seconds` | 最近一次收到有效 SOC 或 AC 标志更新，且两项均未过期时的接收时间。首次成功前省略。仅更新功率或累计电量不会刷新此项。 |
 | `ecoflow_consecutive_failures` | 上次成功取得核心读数以来的连续后台失败次数。仅数据过期不会增加计数。 |
@@ -114,6 +114,8 @@ increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 | `ecoflow_mqtt_last_rejection_code{operation="…"}` | 最近一次拒绝时的返回码。仅列出有返回码的被拒项目。`connect` 表示连接，`property` 表示实时上报订阅，`get_reply` 表示补读回复订阅。 |
 
 ### 连接尝试、消息和补读
+
+登录、获取凭据、建立 MQTT 连接和重连的计数仅涵盖该设备会话在池期间发生的共享操作。后加入的设备可能在尝试次数为零时就已就绪，同一次重试也可能被多台设备计入。**请勿将这些计数跨设备求和。** 单台设备重新订阅不会增加 MQTT 重连计数。
 
 | 指标 | 统计内容 |
 |---|---|
@@ -139,18 +141,22 @@ MQTT 重连原因包括 `connect_failed`、`connect_timeout`、`connect_rejected
 | `ecoflow_last_read_timestamp_seconds` | 最近一次尝试补读的时间。 |
 | `ecoflow_last_read_reason{reason="…"}` | 最近一次触发原因的值为 1。首次尝试前省略此项及补读时间戳。 |
 
-支持采集的设备订阅成功后，SOC 或 AC 标志缺失或无效时按 `no_data` 补读。SOC、AC 标志或曾经上报的 AC 输入或输出功率过期时按 `stale_data` 补读。同组有一项有效且未过期即可，从未上报的功率字段不触发补读。Exporter 仅按需发送只读 Protobuf GET。每次尝试后进入冷却期（`ECOFLOW_READ_COOLDOWN_SECONDS`，默认 30 秒），包括本地入队失败的情况。
+支持采集的设备订阅成功后，SOC 或 AC 标志缺失或无效时按 `no_data` 补读。SOC、AC 标志或曾经上报的 AC 输入或输出功率过期时按 `stale_data` 补读。同组有一项有效且未过期即可，从未上报的功率字段不触发补读。Exporter 仅按需发送只读 Protobuf GET。每次尝试后进入冷却期（`ECOFLOW_READ_COOLDOWN_SECONDS`，默认 30 秒），包括本地入队失败的情况。重连后继续遵守冷却期。同一连接中，某台设备的 GET 尚未收到服务器确认时，仅暂停该设备的后续补读。
 
 ## `/metrics` 版本和会话池
 
 | 指标 | 含义 |
 |---|---|
 | `ecoflow_exporter_build_info` | 固定为 1，带 `version`、`revision` 和 `python_version` 标签。发布版本包含完整的提交 SHA。直接运行源码或构建时未指定 `VCS_REF` 通常显示 `revision="unknown"`。 |
+| `ecoflow_exporter_account_sessions` | 活跃账号会话数，含等待重试的会话。 |
+| `ecoflow_exporter_mqtt_connections` | 当前已连接 MQTT 的账号会话数。 |
 | `ecoflow_exporter_sessions` | 会话池内当前的设备会话数。 |
 | `ecoflow_exporter_sessions_created_total` | 进程启动以来创建的会话数。 |
 | `ecoflow_exporter_sessions_reused_total` | 复用已有会话的请求数。 |
 | `ecoflow_exporter_sessions_evicted_total` | 空闲超时被回收的会话数。 |
 | `ecoflow_exporter_sessions_rejected_total` | 因会话池已满而被拒绝的请求数。 |
+
+若仅有两台设备共用一条正常连接，应看到 `ecoflow_exporter_sessions=2`、`ecoflow_exporter_account_sessions=1`、`ecoflow_exporter_mqtt_connections=1`。会话池只输出汇总值，不附带账号或设备标签。要确认某台设备的两项订阅是否都已成功，请检查该设备 `/probe` 的 `ecoflow_mqtt_subscribed`。
 
 单独抓取 `/metrics` 后，可用以下查询检查近期是否出现容量不足。
 

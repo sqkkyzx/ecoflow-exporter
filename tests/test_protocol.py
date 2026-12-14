@@ -4,9 +4,9 @@ import unittest
 from prometheus_client.parser import text_string_to_metric_families
 
 from exporter import Collector, Config
-from metrics import render_metrics
-from protocol import decode_message
-from recovery import missing_or_stale
+from ecoflow_exporter.metrics import render_metrics
+from ecoflow_exporter.protocol import decode_message
+from ecoflow_exporter.recovery import missing_or_stale
 from vendor import ef_river3_pb2 as pb
 
 

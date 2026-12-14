@@ -4,7 +4,7 @@
 
 Run one `/probe` job per EcoFlow account. Every device in that job uses the same credentials and has its own serial number (SN) and alias. An optional `/metrics` job collects service information with no EcoFlow credentials.
 
-Check the [device support table](devices.md) first. In v0.5.0, only the `R655` and `R654` prefixes enable live readings and on-demand reads. Support for `R654` is experimental. A model name alone cannot confirm that data is available.
+Check the [device support table](devices.md) first. In v0.6.0, only the `R655` and `R654` prefixes enable live readings and on-demand reads. Support for `R654` is experimental. A model name alone cannot confirm that data is available.
 
 ## Prepare credentials
 
@@ -119,7 +119,7 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 
 | Variable | Default | Use |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0` for the stable examples. |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0` to match the quick start. |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | Host address for the published port. |
 | `EXPORTER_LISTEN` | `0.0.0.0` | Listener address. Compose fixes it inside the container. |
 | `EXPORTER_PORT` | `9098` | TCP port, 1–65535. Compose uses the same port on both sides. |
@@ -132,7 +132,8 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 | `ECOFLOW_STALE_SECONDS` | `120` | Maximum age of each reading, 10–3600 seconds. |
 | `ECOFLOW_READ_COOLDOWN_SECONDS` | `30` | Minimum delay after each read attempt, 5–3600 seconds. |
 | `ECOFLOW_RECONNECT_MIN_SECONDS` | `5` | Initial reconnect delay, 1–3600 seconds. Must be at most the maximum. |
-| `ECOFLOW_RECONNECT_MAX_SECONDS` | `300` | Reconnect delay ceiling before jitter, 1–86400 seconds. |
+| `ECOFLOW_RECONNECT_MAX_SECONDS` | `300` | Maximum reconnect delay including jitter, 1–86400 seconds. |
+| `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` | `86400` | Age at which to refresh MQTT credentials before reconnecting, 0–604800 seconds. Set to `0` to disable age-based refresh. |
 | `ECOFLOW_AUTH_RETRY_SECONDS` | `300` | Delay before retrying authentication, 30–86400 seconds. |
 | `ECOFLOW_SESSION_TTL_SECONDS` | `300` | Idle session lifetime, 30–86400 seconds. |
 | `ECOFLOW_MAX_SESSIONS` | `16` | Maximum concurrent device sessions, 1–1024. |
@@ -142,9 +143,19 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 - Boolean settings accept `true`, `false`, `1` and `0`. The base Compose file defaults to HTTP. The [HTTPS override](../compose.https.yaml) defaults to HTTPS if the switch is unset. An explicit `false` ignores certificate paths. Outside Compose, setting both file paths with the switch unset enables TLS.
 - With the default freshness limit, a reading is still valid at exactly 120 seconds. Missing or stale core readings can trigger a read after subscription. The cooldown applies even if the send fails. A missing or stale AC energy reading never triggers a read.
 
-## Session capacity
+## Reconnects and MQTT credentials
 
-Keep the idle lifetime comfortably above the scrape interval. Requests with the same API host, account, password and SN share a session even if the alias changes. A new password or another device needs another slot. The exporter evicts idle sessions before rejecting a new target with HTTP 503 and `session pool full`. Existing devices keep collecting.
+- **Network failures.** The exporter reuses the login token and MQTT credentials. Retry delays grow exponentially with jitter, within the configured minimum and maximum. The delay resets after 60 seconds of stable subscription.
+- **Credential age.** The exporter checks the age of the credentials before reconnecting. Reaching the configured age does not interrupt a healthy connection. The default of 24 hours is a local refresh policy. The broker may reject credentials sooner.
+- **Authorization failures.** Even with age-based refresh disabled, MQTT connection rejection codes 134 and 135 trigger a request for new credentials using the existing token, subject to `ECOFLOW_AUTH_RETRY_SECONDS`. If the credential service returns HTTP 401, HTTP 403 or an explicit API rejection, the exporter signs in again after a delay. HTTP 429 leaves the token in place.
+
+## Shared connections and device capacity
+
+Within one exporter process, devices with the same API host, normalized account and exact password share the app login, MQTT credentials and one broker connection. The optional `+86` prefix makes no difference for mainland China accounts. Different jobs can share a connection. Separate exporter replicas log in independently.
+
+In the example above, `home-ups` and `desk-ups` share a connection and `office-ups` uses a second one. All three consume separate device slots. Each SN has its own subscriptions, readings, read cooldown, AC event history and idle timer. Reusing an SN with a different alias changes only the response label.
+
+Keep `ECOFLOW_SESSION_TTL_SECONDS` comfortably above the scrape interval. Stopping scrapes for one device retires its subscriptions when the session is evicted. The connection closes when the last device leaves. Changing a password creates a separate login and needs a free slot for each affected device until the old sessions expire. If the pool is still full after idle eviction, a new target receives HTTP 503 and `session pool full`. Existing devices keep collecting.
 
 When scraping `/metrics`, check `increase(ecoflow_exporter_sessions_rejected_total[5m]) > 0` for capacity failures and `ecoflow_exporter_sessions_evicted_total` for idle evictions. The exporter allows 25 seconds for all sessions to stop. Compose allows 30 seconds.
 

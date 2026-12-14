@@ -46,7 +46,7 @@ jobs:
       - name: Run offline exporter and Mac probe tests
         run: |
           python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
-          python -B -m unittest discover -s . -p 'test_*.py'
+          python -B -m unittest discover -s tests -p 'test_*.py'
           python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py'
 
       - name: Check and test alert rules

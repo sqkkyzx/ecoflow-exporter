@@ -4,7 +4,7 @@
 
 每个 EcoFlow 账号使用一个 `/probe` 抓取任务。同一任务中的设备共用账号和密码，各自使用独立的序列号（SN）与别名。可单独抓取 `/metrics` 获取服务信息，无需提供 EcoFlow 凭据。
 
-请先核对[设备支持表](devices.zh-CN.md)。v0.5.0 仅为 `R655` 和 `R654` 前缀启用实时采集和按需补读，其中 `R654` 仍属试验性支持。识别出型号并不能保证有实时读数。
+请先核对[设备支持表](devices.zh-CN.md)。v0.6.0 仅为 `R655` 和 `R654` 前缀启用实时采集和按需补读，其中 `R654` 仍属试验性支持。识别出型号并不能保证有实时读数。
 
 ## 准备凭据
 
@@ -119,7 +119,7 @@ params:
 
 | 变量 | 默认值 | 用途 |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。稳定版示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0`。 |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。快速开始示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0`。 |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | 宿主机发布端口的地址。 |
 | `EXPORTER_LISTEN` | `0.0.0.0` | 服务监听地址。Compose 固定了容器内的监听地址。 |
 | `EXPORTER_PORT` | `9098` | TCP 端口，1–65535。Compose 在宿主机和容器内使用相同端口。 |
@@ -132,7 +132,8 @@ params:
 | `ECOFLOW_STALE_SECONDS` | `120` | 单个读数的最大有效时长，10–3600 秒。 |
 | `ECOFLOW_READ_COOLDOWN_SECONDS` | `30` | 每次尝试补读后的最短等待时间，5–3600 秒。 |
 | `ECOFLOW_RECONNECT_MIN_SECONDS` | `5` | 初始重连等待时间，1–3600 秒，不能超过上限。 |
-| `ECOFLOW_RECONNECT_MAX_SECONDS` | `300` | 加入随机抖动前的重连等待上限，1–86400 秒。 |
+| `ECOFLOW_RECONNECT_MAX_SECONDS` | `300` | 含随机抖动的重连等待上限，1–86400 秒。 |
+| `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` | `86400` | MQTT 凭据缓存时长，0–604800 秒。仅在重连前检查，`0` 关闭按时长刷新。 |
 | `ECOFLOW_AUTH_RETRY_SECONDS` | `300` | 认证失败后的重试等待时间，30–86400 秒。 |
 | `ECOFLOW_SESSION_TTL_SECONDS` | `300` | 空闲会话保留时间，30–86400 秒。 |
 | `ECOFLOW_MAX_SESSIONS` | `16` | 并发设备会话上限，1–1024。 |
@@ -142,9 +143,19 @@ params:
 - 布尔设置支持 `true`、`false`、`1` 和 `0`。基础 Compose 文件默认使用 HTTP。未设置开关时，[HTTPS 覆盖文件](../compose.https.yaml) 默认启用 HTTPS。显式设为 `false` 时会忽略证书路径。脱离 Compose 运行时，如果没有设置开关，同时指定两个文件路径即可启用 TLS。
 - 默认情况下，读数在恰好 120 秒时仍有效。订阅成功后，核心读数缺失或过期可能触发补读。即使发送失败，也要等待冷却时间结束。AC 输出累计电量缺失或过期不会触发补读。
 
-## 会话容量
+## 重连和 MQTT 凭据
 
-空闲会话保留时间应明显长于抓取间隔。API 主机、账号、密码和 SN 都相同时，请求共用一条会话，修改别名不会新建连接。更换密码或增加设备会占用新名额。Exporter 会先回收空闲会话，若容量仍满，新目标会收到 HTTP 503 和 `session pool full`。现有设备继续采集。
+- **网络故障。** Exporter 复用登录令牌和 MQTT 凭据。重试等待时间按指数增长，加入随机抖动后仍在设定的上下限内。订阅稳定 60 秒后，等待时间恢复初始值。
+- **凭据使用时长。** 重连前，若距上次获取凭据已达到设定时长，exporter 会先刷新凭据。正常连接不会因此中断。默认 24 小时是本地刷新策略，服务器可能提前拒绝凭据。
+- **授权失败。** 即使关闭按时长刷新，MQTT 连接被拒且返回码为 134 或 135 时，exporter 仍会用已有令牌重新获取凭据，刷新频率受 `ECOFLOW_AUTH_RETRY_SECONDS` 限制。若获取凭据时收到 HTTP 401、403 或 API 明确拒绝，exporter 会等待后重新登录。HTTP 429 会保留令牌。
+
+## 共享连接和设备容量
+
+同一 exporter 进程内，API 主机、规范化后的账号和密码（含前后空格）均相同的设备共用 App 登录、MQTT 凭据和一条 MQTT 连接。中国区手机号有无 `+86` 前缀均可。不同抓取任务也能共享连接。多个 exporter 副本各自登录。
+
+上例中，`home-ups` 和 `desk-ups` 共用一条连接，`office-ups` 使用另一条连接。三台设备共占用三个设备名额。每个 SN 的订阅、读数、补读冷却时间、AC 事件历史和空闲时间分别维护。同一设备改用其他别名抓取时，只有响应中的标签会变化。
+
+`ECOFLOW_SESSION_TTL_SECONDS` 应明显长于抓取间隔。停止抓取单台设备后，空闲回收时会取消该设备的订阅。最后一台设备回收后才关闭共享连接。更换密码会另行登录，在旧会话过期前，每台受影响的设备都需要一个额外名额。若回收空闲会话后容量仍满，新目标会收到 HTTP 503 和 `session pool full`。现有设备继续采集。
 
 抓取 `/metrics` 后，可用 `increase(ecoflow_exporter_sessions_rejected_total[5m]) > 0` 检查是否因容量不足拒绝过请求，用 `ecoflow_exporter_sessions_evicted_total` 查看空闲会话回收次数。所有会话共用 25 秒的关闭时间，Compose 预留 30 秒。
 

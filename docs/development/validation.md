@@ -2,6 +2,43 @@
 
 各節只描述當時的版本、環境與觀察範圍。測試方法見 [測試指南](testing.md)，尚待確認的項目見 [開發待辦](roadmap.md)。
 
+## v0.6.0 · 共用登入與 MQTT 連線 · 2026-12-15
+
+### 單台 R655 雲端採集
+
+在 macOS Python 3.13 上，以本機回環 HTTPS Basic Auth 抓取中國區一台已設定的 RIVER 3 UPS。使用正式 SessionPool，驗證本機 HTTPS、雲端 HTTPS 和 MQTT TLS 憑證及名稱。以首次抓取為起點，每 5 秒抓取一次，另用不同別名抓取同一台 3 次。全程只訂閱並按需補讀該設備。
+
+| 項目 | 實測結果 |
+|---|---|
+| 抓取 | 150 秒，34 次 `/probe` 均回 HTTPS 200，指標沒有帳密、Basic 編碼或完整 SN |
+| 登入、領取 MQTT 憑據、建連 | 各 1 次。第 5 秒已有兩項訂閱確認，池內 1 台設備、1 個帳號、1 條連線 |
+| 核心讀數 | 第 5 秒首次見到 SOC，第 70 秒首次見到原生 AC 旗標。自此連續 17 次主抓取就緒，結束時 `/readyz` 回 200 |
+| 訊息及補讀 | 共 96 則訊息，93 則含即時讀數，3 則快取或讀取回覆。缺值補讀 3 次，過期補讀 0 次 |
+| 錯誤及重連 | 解碼、認證、補讀入隊錯誤和重連均為 0。測試結束後會話及執行緒已停止 |
+
+實機只驗證單台及別名復用。未獨立確認手機 App 狀態，未觀察到核心讀數過期，未做停復電、長期運行或實機換證。兩台設備共用登入及連線、故障隔離、重連和換證由下列回環測試驗證。
+
+### 本機回環與故障回放
+
+在 macOS Python 3.13 使用正式 SessionPool、Paho 2.1.0 和本機 MQTT 3.1.1 測試伺服器，驗證臨時自簽 TLS 憑證的信任與名稱。App 登入及領取 MQTT 憑據用模擬 API，設備資料均為合成資料。
+
+| 測試 | 結果 |
+|---|---|
+| [動態加入及移除](../../tests/test_shared_broker.py) | 同帳號兩台設備共用 1 次登入、1 次領證和 1 條連線。各自訂閱兩個主題並發送空 Protobuf GET。第二台的 0% 和 AC 旗標 0 均有效。回收一台時退訂其主題，最後一台離開後關閉連線。 |
+| [部分訂閱被拒](../../tests/test_shared_broker.py) | 第二台重新加入後，讀取回覆被拒，只有該台顯示 `subscription_rejected` 和 `get_reply=128`，沒有物理讀數。第一台繼續更新並保持就緒。 |
+| [斷線及換證](../../tests/test_shared_broker.py) | 斷線後兩台都清空讀數。第一次重連沿用原憑據，測試伺服器拒絕 CONNECT，Paho 回報 135。第二次重連使用新憑據，兩台都重新訂閱並恢復就緒。共 1 次登入、2 次領證，2 次重連依原因各計 1 次。歷史 AC 中斷保留，未跨斷線計入復電。 |
+| [併發與隔離](../../tests/test_account_pool.py) | 12 個同時請求、3 個 SN 只啟動 1 次登入，遲加入者不追溯先前嘗試。不同帳號、密碼及主機各自建連。測試涵蓋滿載、啟動失敗回滾、登入中回收及停機。 |
+| [假時鐘及錯誤注入](../../tests/test_account_recovery.py) | 驗證訂閱逾時、亂序回覆、退訂期間重加、單台拒絕冷卻、缺少 PUBACK、補讀入隊錯誤、憑據時效與停用、領證時的 401 及 429、重連上限及 60 秒穩定門檻。 |
+
+### 相容性與封裝
+
+- 136 項 exporter 和 58 項 Mac 工具離線測試通過。另將帳號併發、故障回放和回環 TLS 共 19 項測試連續執行 3 輪，均通過。
+- 與 v0.5.0（`3afb01b`）比較 R655、R654 的啟動、上報、合法零值、快取、AC 事件、過期和斷線。16 份合成快照中，782 個 `/probe` 樣本的名稱、標籤與值一致。登入及連線計數在共用情境的判讀見[遷移說明](../migration.zh-TW.md)。
+- 核對 Dockerfile 及忽略清單，依白名單複製執行檔案後用原生 Python 啟動 HTTP 及 HTTPS。健康檢查通過，空池三項會話及連線計數均為 0，`/readyz` 回 503，缺乏授權的 `/probe` 回 401。錯誤名稱和未信任的憑證均遭拒，兩次 SIGTERM 均正常退出。
+- Compose 2.39.4 通過基礎檔、TLS 開關及 HTTPS 覆蓋檔校驗。promtool 3.17.0 檢查池指標、vmagent 設定語法、8 條告警規則及規則測試。
+
+整理目錄後，從倉庫根目錄與 `tests/` 啟動測試探索均執行 136 項，Mac 獨立環境執行 58 項。另以白名單中的 21 個檔案重跑原生 HTTP 和 HTTPS，核對預設版本資訊與指定提交識別碼。本機未建置 Linux 容器，雙架構的檢查由[發布流程](../../.github/workflows/publish-container.yml)執行。
+
 ## v0.5.0 · 型號識別與解碼器選擇 · 2026-12-14
 
 ### 中國區單台 R655 實機驗證
@@ -53,7 +90,7 @@ macOS Python 3.13 執行 `0.5.0-dev`，使用正式 SessionPool 和單台設備�
 ### 發布前的本機離線驗證
 
 - 使用合成 Protobuf 和假時鐘驗證缺值、明確的 0、重複項、讀數回落、快取、獨立過期、斷線與補讀。macOS Python 3.13 通過 106 項 exporter 測試及 53 項 Mac 工具測試。
-- 在本機回環網路模擬登入、憑據和 MQTT 伺服器。以 Paho、TLS、SessionPool 及 HTTPS Basic Auth 抓取 `/probe`，確認同一則合成上報同時顯示 12,345 Wh 和 86.5 W。`/metrics` 不含設備電量。另以 [HTTP 測試](../../test_exporter.py) 核對兩台設備的資料隔離。
+- 在本機回環網路模擬登入、憑據和 MQTT 伺服器。以 Paho、TLS、SessionPool 及 HTTPS Basic Auth 抓取 `/probe`，確認同一則合成上報同時顯示 12,345 Wh 和 86.5 W。`/metrics` 不含設備電量。另以 [HTTP 測試](../../tests/test_exporter.py) 核對兩台設備的資料隔離。
 - promtool 3.17.0 通過合成指標檢查、8 條既有告警規則和規則測試。解析 [Grafana 範例](../../examples/grafana.json) 的 22 條查詢，對新面板驗證有效值、零、過期、抓取失敗、別名重複、缺值和舊版 exporter 共 7 種情況。
 
 本機離線驗證未連線真實設備，未在 Grafana 中匯入或檢查畫面，也未在本機建置或部署容器。上述實機資料只用於確認協議含義。
@@ -62,7 +99,7 @@ macOS Python 3.13 執行 `0.5.0-dev`，使用正式 SessionPool 和單台設備�
 
 ### 同帳號三台合成設備
 
-在 Linux ARM64 容器停用外部網路，只在容器回環介面啟動臨時 MQTT 3.1.1 測試伺服器和 exporter。以合成 API 取代 App 登入與領取憑據，實際執行 Paho 2.1.0、[採集器](../../collector.py)、[會話池](../../sessions.py) 和 [HTTPS Basic Auth](../../web.py)。MQTT 和 HTTPS 均驗證伺服器憑證及名稱。
+在 Linux ARM64 容器停用外部網路，只在容器回環介面啟動臨時 MQTT 3.1.1 測試伺服器和 exporter。以合成 API 取代 App 登入與領取憑據，實際執行 Paho 2.1.0、[採集器](../../ecoflow_exporter/collector.py)、[會話池](../../ecoflow_exporter/sessions.py) 和 [HTTPS Basic Auth](../../ecoflow_exporter/web.py)。MQTT 和 HTTPS 均驗證伺服器憑證及名稱。
 
 | 合成上報或回應 | `ecoflow_collection_state` | `probe_success` | 診斷結果 |
 |---|---|---:|---|
@@ -76,9 +113,9 @@ macOS Python 3.13 執行 `0.5.0-dev`，使用正式 SessionPool 和單台設備�
 
 ### 回歸與建置
 
-- macOS Python 3.13、Linux ARM64 和 QEMU 模擬的 Linux AMD64 各通過 99 項 exporter 和 50 項 Mac 工具測試。[診斷測試](../../test_diagnostics.py) 覆蓋登入、取得憑據、連線、訂閱、逾時、斷線、早於 SUBACK 的即時上報、臨界時間、恢復與版本遮蔽。
+- macOS Python 3.13、Linux ARM64 和 QEMU 模擬的 Linux AMD64 各通過 99 項 exporter 和 50 項 Mac 工具測試。[診斷測試](../../tests/test_diagnostics.py) 覆蓋登入、取得憑據、連線、訂閱、逾時、斷線、早於 SUBACK 的即時上報、臨界時間、恢復與版本遮蔽。
 - 與 v0.2.0 對照空池、預熱、合法零值、資料過期、斷線及使用後的池統計。6 份快照中的 140 筆既有樣本名稱、標籤與數值均一致。
-- 使用 3,840 組合成目標參數比對 v0.2.0 和新版[設定校驗](../../config.py)，接受及拒絕結果與有效設定一致。在隔離副本執行 Mac 的 `start.command` 並用選項 5 讀取合成資料，0% 和 AC 旗標 0 均正常顯示。
+- 使用 3,840 組合成目標參數比對 v0.2.0 和新版[設定校驗](../../ecoflow_exporter/config.py)，接受及拒絕結果與有效設定一致。在隔離副本執行 Mac 的 `start.command` 並用選項 5 讀取合成資料，0% 和 AC 旗標 0 均正常顯示。
 - 在臨時 Debian 13 環境以 Docker 26.1.5 和 Python 3.12.16 建置。兩個架構均以 `10001:10001` 運行，通過 [HTTP 與 HTTPS 容器檢查](../../.github/scripts/smoke-container.sh)。ARM64 以合成的完整提交 SHA 驗證版本指標，AMD64 驗證未指定提交時回傳 `unknown`。Compose 2.26.1 基礎檔及 HTTPS 覆蓋檔通過校驗，ARM64 上切換 HTTPS 與 HTTP 均達到 `healthy`。
 - promtool 3.17.0 檢查會話池、拒絕和就緒三組指標，並驗證既有 8 條告警規則和規則測試。actionlint 與 ShellCheck 檢查本地建置流程及冒煙測試腳本。
 
@@ -97,7 +134,7 @@ macOS Python 3.13 執行 `0.5.0-dev`，使用正式 SessionPool 和單台設備�
 | `ecoflow_ac_restores_total` | 0 | 1 |
 | `ecoflow_ac_last_outage_duration_seconds` | 無樣本 | 7.007 |
 
-兩個事件時間戳均有值，`EcoFlowACBriefInterruption` 進入 `firing`。測試沒有把告警送到外部。另以 [Protobuf 與假時鐘回放](../../test_ac_events.py) 驗證重複訊息、初始值、快取、失聯、過期、跨時鐘變化、別名、設備隔離及回收行為。
+兩個事件時間戳均有值，`EcoFlowACBriefInterruption` 進入 `firing`。測試沒有把告警送到外部。另以 [Protobuf 與假時鐘回放](../../tests/test_ac_events.py) 驗證重複訊息、初始值、快取、失聯、過期、跨時鐘變化、別名、設備隔離及回收行為。
 
 ### 建置與測試
 
@@ -138,7 +175,7 @@ macOS Python 3.13 執行 `0.5.0-dev`，使用正式 SessionPool 和單台設備�
 - 明文模式下，Prometheus `/api/v1/status/config` 和 vmagent `/config` 均可見包含帳號與 SN 的使用者名稱，密碼有遮蔽。使用憑據檔時，這兩個配置端點均未顯示帳號、SN 和密碼。
 - 每種模式的兩個客戶端都顯示 `up`，每個客戶端至少抓取兩次，相同設備共用一條會話。實際抓取路徑為 `/probe`，只有 `device_name` 一個參數，值為 `home-ups`。Prometheus 查得合成的 12.5% 電量，業務標籤為 `device`、`instance` 和 `job`。目標 API 與採集日誌中未命中合成帳號、密碼、完整 SN 或 Basic 編碼。
 - 另一項使用憑據檔的回環測試確認 vmagent 不跟隨 302 跳轉，`/targets`、`/api/v1/targets`、`/service-discovery`、`/config` 及寫入本機測試接收器的設備指標未顯示合成憑據。
-- 根目錄 63 項、Mac 工具 48 項離線測試通過。[傳輸測試](../../test_transport.py) 用本機 socket 模擬不同來源地址，確認程式不按地址推斷 HTTP 或 HTTPS。TLS 主機名稱錯誤時驗證失敗，憑證配置不完整時拒絕啟動。
+- 根目錄 63 項、Mac 工具 48 項離線測試通過。[傳輸測試](../../tests/test_transport.py) 用本機 socket 模擬不同來源地址，確認程式不按地址推斷 HTTP 或 HTTPS。TLS 主機名稱錯誤時驗證失敗，憑證配置不完整時拒絕啟動。
 - 基礎 Compose、指定宿主機發布 IP 及 HTTPS 覆蓋檔均通過配置檢查。按 Docker 白名單複製原始碼後，原生啟動、健康檢查、無憑據 `/probe` 回 401 及 SIGTERM 停止均通過。Gitleaks 掃描公開工作檔與本機 Git 歷史未檢出密鑰。
 - 本次無真實 EcoFlow 登入。未測試實際 VPN 通道、跨機網路、正式代理或此開發版的 Linux 容器。HTTP 本身不加密 Basic 標頭，部署者需自行確認傳輸通道是否可信。
 

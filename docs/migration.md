@@ -2,7 +2,7 @@
 
 **English** · [简体中文](migration.zh-CN.md) · [繁體中文](migration.zh-TW.md) · [Home](../README.md)
 
-The [quick start](../README.md) pins the Compose file and image to **v0.5.0**. The default `latest` tag follows successful builds of `main` and can change independently of a release. Check the running image before applying the steps for your version.
+The [quick start](../README.md) pins the Compose file and image to **v0.6.0**. The default `latest` tag follows successful builds of `main` and can change independently of a release. Check the running image before applying the steps for your version.
 
 ## Before upgrading
 
@@ -11,6 +11,16 @@ The [quick start](../README.md) pins the Compose file and image to **v0.5.0**. T
 3. A restart resets session counters and the latest AC events. Events during the gap may be missed. Stored samples remain in your monitoring backend.
 
 If you use a floating tag such as `latest`, keep the running image and record its actual repository digest before pulling. The v0.1.1 Compose file hardcodes `latest`. For rollback, pin the old `image` field to the saved digest, for example `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`.
+
+## From v0.5.0 to v0.6.0
+
+Keep your Basic Auth jobs, SNs, aliases and alert rules. Devices with the same API host, account and password now share one cloud login and MQTT connection per exporter process. Each device still needs a slot in `ECOFLOW_MAX_SESSIONS`. When rotating a password, allow space for the old and new device sessions to overlap until idle eviction.
+
+Check `probe_success` for **each device**. A subscription rejection or timeout can affect one device while others stay ready. A shared disconnect clears live readings for all devices on that connection. AC counters survive reconnects, but event pairing starts over with the next valid flag.
+
+On `/metrics`, compare `ecoflow_exporter_sessions` (devices) with `ecoflow_exporter_account_sessions` (accounts, including retries) and `ecoflow_exporter_mqtt_connections` (connected accounts). On `/probe`, avoid summing login, credential and connection attempts across devices. The same operation can appear on multiple devices.
+
+The new `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` defaults to `86400`. Older Compose files use the exporter default. To override it, forward this variable to the container as in [compose.yaml](../compose.yaml). See [reconnects and MQTT credentials](configuration.md#reconnects-and-mqtt-credentials).
 
 ## From v0.4.0 to v0.5.0
 
@@ -34,12 +44,12 @@ Version v0.1.1 used URL credentials. Starting with v0.2.0, `/probe` expects Basi
 
 **Staged migration.** If you must upgrade the exporter first, temporarily set `EXPORTER_ALLOW_LEGACY_QUERY=true` in the updated deployment. The old Compose file does not forward this setting. Never send URL credentials and the authorization header in one request. The switch is independent of TLS. After reloading the scraper, verify that only the SN and non-secret parameters remain in the target URL. Set `EXPORTER_ALLOW_LEGACY_QUERY=false` and recreate the exporter. Historical labels and access logs are unchanged.
 
-## Apply and verify v0.5.0
+## Apply and verify v0.6.0
 
 Update the `EXPORTER_IMAGE` line in the deployment’s `.env` and keep the other settings. Run the commands from the Compose directory.
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 ```
 
 Use the same project name and Compose files for every command. For deployments using the [HTTPS override](../compose.https.yaml), replace `docker compose` below with `docker compose -f compose.yaml -f compose.https.yaml` throughout. Omitting the override when `EXPORTER_TLS_ENABLED` is unset switches the service back to HTTP.
@@ -51,7 +61,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-Reload any changed scraper settings. Check `ecoflow_exporter_build_info` on `/metrics` for `version="0.5.0"`, then query each device using its actual `job` and `instance`. Both checks should return `1` once a supported device has fresh battery and AC data.
+Reload any changed scraper settings. Check `ecoflow_exporter_build_info` on `/metrics` for `version="0.6.0"`, then query each device using its actual `job` and `instance`. Both checks should return `1` once a supported device has fresh battery and AC data.
 
 ```promql
 up{job="ecoflow",instance="home-ups"}

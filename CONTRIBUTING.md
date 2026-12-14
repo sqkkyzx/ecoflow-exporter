@@ -4,7 +4,9 @@ For installation and daily operation, start with the [quick start](README.md#qui
 
 ## Where to start
 
-The detailed engineering notes are in Traditional Chinese. They describe the source tree. Check the [changelog](CHANGELOG.md) for release boundaries.
+The CLI entry point is [exporter.py](exporter.py). Its runtime modules live in [ecoflow_exporter/](ecoflow_exporter/), with exporter tests in [tests/](tests/). The [Mac probe](probe/ecoflow-wifi-cloud-probe/) keeps its own tests alongside the tool. Both use the package’s protocol and recovery modules and the same [vendor/](vendor/) schema.
+
+The detailed engineering notes are in Traditional Chinese. Check the [changelog](CHANGELOG.md) for release boundaries.
 
 | Question | Guide |
 |---|---|
@@ -17,12 +19,12 @@ The detailed engineering notes are in Traditional Chinese. They describe the sou
 
 ## Run both offline suites
 
-Use Python 3.12 to match the container. From the repository root, install both sets of dependencies into a local virtual environment. Root-level discovery skips the Mac probe directory, so run both test commands.
+Use Python 3.12 to match the container. From the repository root, install both sets of dependencies into a local virtual environment. Both `discover -s tests` and the older `discover -s .` find the exporter tests. Run the Mac suite separately.
 
 ```sh
 python3 -m venv .agents/work/dev
 .agents/work/dev/bin/python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
-.agents/work/dev/bin/python -B -m unittest discover -s . -p 'test_*.py' -q
+.agents/work/dev/bin/python -B -m unittest discover -s tests -p 'test_*.py' -q
 .agents/work/dev/bin/python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py' -q
 ```
 
@@ -58,4 +60,4 @@ Look for `ok` and `ecoflow_exporter_build_info`. For an untouched checkout, add 
 
 The [container workflow](.github/workflows/publish-container.yml) checks for secrets, runs both Python suites, tests the rules, validates Compose and smoke-tests a local image. Pushes to `main` and `v*` tags also publish to GHCR after checks on Linux amd64 and arm64. Only `main` updates `latest`.
 
-For a release, align the version in [build_info.py](build_info.py), the [changelog](CHANGELOG.md), pinned user examples and dashboard links. Verify the published image digest, both platforms and the exported version. Record offline, container and hardware evidence separately in the [validation records](docs/development/validation.md).
+For a release, align the version in [ecoflow_exporter/build_info.py](ecoflow_exporter/build_info.py), the [changelog](CHANGELOG.md), pinned user examples and dashboard links. Verify the published image digest, both platforms and the exported version. Record offline, container and hardware evidence separately in the [validation records](docs/development/validation.md).

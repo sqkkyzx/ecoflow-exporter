@@ -14,12 +14,18 @@ def target(number):
     return Config("13800000000", "TEST_PASSWORD", f"R655TEST{number}")
 
 
-class IdleCollector(Collector):
+class IdleCollector:
     def __init__(self, config):
-        super().__init__(config, api=object())
+        self.config = config
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self.stop_event.wait, daemon=True)
 
-    def _run(self):
-        self.stop_event.wait()
+    def start(self):
+        self.thread.start()
+
+    def request_stop(self):
+        self.stop_event.set()
+        return self.thread
 
 
 class PoolTests(unittest.TestCase):
@@ -152,7 +158,7 @@ class PoolTests(unittest.TestCase):
         pool = self.make_pool(factory)
         pool.get(target(1))
         pool.get(target(2))
-        with patch("sessions.time.monotonic", side_effect=[100, 100, 104]):
+        with patch("ecoflow_exporter.sessions.time.monotonic", side_effect=[100, 100, 104]):
             pool.stop(timeout=5)
         self.assertEqual(waits, [5, 1])
 
@@ -165,14 +171,14 @@ class PoolTests(unittest.TestCase):
             return "TEST_TOKEN", "1"
 
         api.login.side_effect = login
-        collector._run()
+        collector.account.run()
         api.certification.assert_not_called()
 
     def test_stop_during_connect_closes_socket_without_starting_mqtt_loop(self):
         client = Mock()
         collector = Collector(target(1), api=object(), mqtt_factory=Mock(return_value=client))
         client.connect.side_effect = lambda *args, **kwargs: collector.request_stop()
-        collector._session("1", ("mqtt.example.invalid", 8883, "USER", "PASSWORD"))
+        collector.account._session("1", ("mqtt.example.invalid", 8883, "USER", "PASSWORD"))
         client.disconnect.assert_called_once()
-        client.loop_start.assert_not_called()
+        client.loop.assert_not_called()
         client.publish.assert_not_called()

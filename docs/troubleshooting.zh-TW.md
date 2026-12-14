@@ -59,7 +59,7 @@ ecoflow_collection_state{job="ecoflow",instance="home-ups"} == 1
 | `certification_failed` | 已登入，但未取得 MQTT 憑據。檢查 API 連通性和帳號權限。 |
 | `connect_failed`、`connect_timeout` | MQTT 連線失敗或逾時。請檢查 DNS、到 MQTT 伺服器的出站 TLS 連線、本機時間和受信任的根憑證。 |
 | `connect_rejected` | MQTT 伺服器拒絕連線。查看 `operation="connect"` 的回傳碼。 |
-| `subscription_failed`、`subscription_timeout` | 完成訂閱前斷線，或未及時收到訂閱確認。請檢查連線穩定性和重連原因。 |
+| `subscription_failed`、`subscription_timeout` | 未能送出訂閱請求、完成訂閱前斷線，或未及時收到訂閱確認。請檢查同帳號其他設備是否仍就緒。 |
 | `subscription_rejected` | 先確認哪一項訂閱被拒絕，再核對地區、SN 及帳號對設備的存取權限。不能僅憑訂閱被拒就認定密碼錯誤。 |
 | `unsupported_model` | 已訂閱，但設定的 SN 前綴不支援採集讀數。請核對[設備型號表](devices.zh-TW.md)。僅憑產品 ID 無法啟用採集。 |
 | `model_conflict` | 已知的型號資訊相互矛盾。請核對設備 SN 並修正目標設定錯誤。MQTT 重連不會清除衝突，該狀態保留到設備會話回收。 |
@@ -77,15 +77,20 @@ ecoflow_mqtt_last_rejection_code{job="ecoflow",instance="home-ups"}
 
 `property` 表示即時上報訂閱。`get_reply` 的回傳碼為 128 表示補讀回覆訂閱被拒絕。故障恢復後仍可能保留拒絕碼或 `ecoflow_last_failure_timestamp_seconds`。請結合目前狀態和 `ecoflow_last_success_timestamp_seconds` 判斷故障是否仍在持續。
 
+### 只有一台設備異常，還是整個帳號異常？
+
+- **單台設備異常。** 若共用連線的其他設備仍就緒，請核對異常設備的 SN 與存取權限。訂閱遭拒後，該設備等待 `ECOFLOW_AUTH_RETRY_SECONDS`（預設 300 秒）再訂閱。訂閱逾時或請求未能進入本機佇列時，該設備單獨退避重試。設備停止回報時，補讀冷卻時間也單獨計算。
+- **所有設備異常。** 若伺服器明確拒絕該連線上所有使用中設備的訂閱，exporter 會依認證冷卻時間更新 MQTT 憑據並重連。若 `connect_rejected` 的回傳碼為 134 或 135，會優先用現有登入權杖取得新憑據。詳見[憑據與重試設定](configuration.zh-TW.md#重連與-mqtt-憑據)。共用連線中斷會清除該連線上所有設備的即時讀數，重連後需等待新回報。
+
 ### 因型號問題無法採集時
 
-在 **v0.5.0** 中，`unsupported_model` 和 `model_conflict` 均會導致 `probe_success=0`。Exporter 會省略物理讀數並停止傳送 GET。請查看 `ecoflow_device_info` 的 `identification` 標籤，確認識別依據。
+自 **v0.5.0** 起，`unsupported_model` 和 `model_conflict` 均會導致 `probe_success=0`。Exporter 會省略物理讀數並停止傳送 GET。請查看 `ecoflow_device_info` 的 `identification` 標籤，確認識別依據。
 
 ```promql
 ecoflow_device_info{job="ecoflow",instance="home-ups"}
 ```
 
-若型號查詢沒有結果，請在 `/metrics` 查看 `ecoflow_exporter_build_info`。**v0.4.0** 不提供型號指標和這兩種狀態。若使用 **v0.5.0**，請確認採集端保留了此指標，且選中了正確的設備抓取工作。
+若型號查詢沒有結果，請在 `/metrics` 查看 `ecoflow_exporter_build_info`。**v0.4.0** 不提供型號指標和這兩種狀態。若使用 **v0.5.0** 或更新版本，請確認採集端保留了此指標，且選中了正確的設備抓取工作。
 
 ## 4. 缺少哪個欄位？
 

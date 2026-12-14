@@ -6,7 +6,7 @@ import unittest
 from prometheus_client.parser import text_string_to_metric_families
 
 from exporter import Collector, Config, ServerConfig, SessionPool
-from metrics import render_metrics
+from ecoflow_exporter.metrics import render_metrics
 from vendor import ef_river3_pb2 as pb
 
 

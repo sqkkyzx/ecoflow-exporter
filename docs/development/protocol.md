@@ -1,6 +1,6 @@
 # RIVER 3 協議、型號識別與唯讀補讀
 
-[Exporter](../../collector.py) 與 [Mac 探測工具](../../probe/ecoflow-wifi-cloud-probe/probe.py) 共用 [protocol.py](../../protocol.py)、[device_models.py](../../device_models.py)、[recovery.py](../../recovery.py) 及同一份 [Protobuf 定義](../../vendor/ef_river3.proto)。本頁說明目前原始碼的解碼順序。v0.5.0 加入型號識別，各版本的測試範圍見[驗證記錄](validation.md)。
+[Exporter](../../ecoflow_exporter/collector.py) 與 [Mac 探測工具](../../probe/ecoflow-wifi-cloud-probe/probe.py) 共用 `ecoflow_exporter` 套件的 [protocol.py](../../ecoflow_exporter/protocol.py)、[device_models.py](../../ecoflow_exporter/device_models.py)、[recovery.py](../../ecoflow_exporter/recovery.py) 及同一份 [Protobuf 定義](../../vendor/ef_river3.proto)。本頁說明目前原始碼的解碼順序。v0.5.0 加入型號識別，各版本的測試範圍見[驗證記錄](validation.md)。
 
 ## 型號識別與解碼器選擇
 
@@ -75,7 +75,7 @@ River3DisplayPropertyUpload
 
 ## 按需補讀
 
-[ReadRecovery](../../recovery.py) 在 MQTT 連線、訂閱成功且解碼器允許時才評估。Exporter 與 Mac 工具都將允許檢查和發送入隊放在處理即時型號變化的同一把鎖內。Mac 還需選擇啟用按需讀取。
+[ReadRecovery](../../ecoflow_exporter/recovery.py) 在 MQTT 連線、訂閱成功且解碼器允許時才評估。Exporter 與 Mac 工具都將允許檢查和發送入隊放在處理即時型號變化的同一把鎖內。Mac 還需選擇啟用按需讀取。
 
 | 條件 | 結果 |
 |---|---|
@@ -84,7 +84,7 @@ River3DisplayPropertyUpload
 | 各組都有有效候選，但至少一組的有效候選全部過期 | `stale_data` |
 | 必要欄位與已上報的 AC 功率組均有新鮮有效值 | 不發送 |
 
-從未上報的功率組跳過檢查。AC 輸出累計電量不參與補讀，曾上報後過期也不觸發。缺值優先於過期，兩者共用同一次 MQTT 連線內的冷卻計時。用單調時鐘在發送前預留本次嘗試，預設 30 秒後才能再試，即使本機排入佇列失敗也相同。正常推送時不固定輪詢。
+從未上報的功率組跳過檢查。AC 輸出累計電量不參與補讀，曾上報後過期也不觸發。缺值優先於過期，兩者共用該設備的冷卻計時。Exporter 在同一設備會話內重連也保留冷卻。用單調時鐘在發送前預留本次嘗試，預設 30 秒後才能再試，即使本機排入佇列失敗也相同。正常推送時不固定輪詢。Exporter 在同一連線內，單台設備有尚未收到 PUBACK 的 GET 時會暫停該設備的新補讀，其他設備仍可以補讀。
 
 Exporter 只對指定設備的固定 `/thing/property/get` 發送空 Protobuf GET，QoS 1，`retain=False`。唯一報頭含 `src=32`、`dest=32`、`seq` 和 `from=Android`，不含 `pdata`、`cmd_func`、`cmd_id` 或設備設定。Mac 工具另保留唯讀 JSON `latestQuotas` 格式。成功入隊、收到回覆及收到新鮮 property 是三個獨立觀察點。
 

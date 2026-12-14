@@ -23,7 +23,7 @@
 **HTTP 会以未加密的方式传输 Basic Auth 凭据。** 请使用回环地址或全程受保护的可信链路。跨主机抓取时建议使用 HTTPS。
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -47,7 +47,7 @@ curl -fsS --noproxy '*' http://127.0.0.1:9098/healthz
 ```sh
 docker run --rm --network none --user 0:0 \
   -v "$PWD/secrets/exporter-tls:/run/exporter-tls" \
-  ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0 \
+  ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0 \
   --generate-tls --server-name ecoflow-exporter
 ```
 
@@ -58,7 +58,7 @@ docker run --rm --network none --user 0:0 \
 ### 启用 HTTPS 并校验证书名称
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=true

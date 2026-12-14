@@ -13,11 +13,11 @@ from unittest.mock import Mock, patch
 
 from prometheus_client.parser import text_string_to_metric_families
 
-from collector import SessionResult
+from ecoflow_exporter.mqtt_session import SessionResult
 from exporter import (CloudAPI, CloudError, Collector, Config, ConfigError, ServerConfig,
                       SessionPool, config_fingerprint, http_server)
-from metrics import render_metrics
-from recovery import ReadRecovery, missing_or_stale
+from ecoflow_exporter.metrics import render_metrics
+from ecoflow_exporter.recovery import ReadRecovery, missing_or_stale
 from vendor import ef_river3_pb2 as pb
 
 
@@ -210,6 +210,8 @@ class AuthTests(unittest.TestCase):
             (TimeoutError(secret), "timeout", False),
             (urllib.error.URLError(OSError(secret)), "network", False),
             (urllib.error.HTTPError(secret, 401, secret, {}, None), "http_401", True),
+            (urllib.error.HTTPError(secret, 403, secret, {}, None), "http_403", True),
+            (urllib.error.HTTPError(secret, 429, secret, {}, None), "http_429", False),
         ]:
             with self.subTest(code=code), patch.object(api.opener, "open", side_effect=error):
                 with self.assertRaises(CloudError) as caught:
@@ -223,7 +225,7 @@ class AuthTests(unittest.TestCase):
         client.connect.side_effect = ssl.SSLCertVerificationError("PRIVATE_PASSWORD")
         collector = Collector(self.config(), mqtt_factory=Mock(return_value=client))
         with self.assertLogs("ecoflow_exporter", level="WARNING") as logs:
-            result = collector._session("123", ("mqtt.ecoflow.com", 8883, "USER", "SECRET"))
+            result = collector.account._session("123", ("mqtt.ecoflow.com", 8883, "USER", "SECRET"))
         self.assertEqual(result, SessionResult("connect_failed"))
         self.assertIn("code=tls_certificate", logs.output[0])
         self.assertNotIn("PRIVATE_PASSWORD", str(logs.output))
@@ -260,7 +262,7 @@ class HTTPTests(unittest.TestCase):
                 raise CloudError("login", "network")
 
         api = OfflineAPI()
-        pool = SessionPool(ServerConfig(), collector_factory=lambda config: Collector(config, api=api))
+        pool = SessionPool(ServerConfig(), api_factory=lambda config: api)
         server = http_server(pool, "127.0.0.1", 0)
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
@@ -311,7 +313,10 @@ class HTTPTests(unittest.TestCase):
         self.assertIn(b'ecoflow_ac_output_energy_wh{device="river3"} 321.0\n', first_body)
         self.assertNotIn(b"ecoflow_ac_output_energy_wh{", second_body)
         pool_body = get("/metrics")[1]
+        self.assertEqual(api.calls, 1)
         self.assertIn(b"ecoflow_exporter_sessions 2\n", pool_body)
+        self.assertIn(b"ecoflow_exporter_account_sessions 1\n", pool_body)
+        self.assertIn(b"ecoflow_exporter_mqtt_connections 0\n", pool_body)
         self.assertNotIn(b"probe_success", pool_body)
         self.assertNotIn(b"ecoflow_device_info", pool_body)
         self.assertNotIn(b"ecoflow_ac_output_energy_wh", pool_body)
@@ -568,22 +573,22 @@ class RecoveryTests(unittest.TestCase):
                 return self.stopped
         api = FakeAPI()
         collector = Collector(Config("13800000000", "PASSWORD", "R655TEST1234"), api=api, monotonic=lambda: 1000)
-        collector.stop_event = BoundedStop()
-        with patch.object(collector, "_session", side_effect=outcomes):
-            collector._run()
+        collector.account.stop_event = BoundedStop()
+        with patch.object(collector.account, "_session", side_effect=outcomes):
+            collector.account.run()
         return collector, api
 
     def test_network_reconnect_reuses_login_and_certification_with_backoff(self):
         collector, api = self.run_supervisor([SessionResult() for _ in range(3)])
         self.assertEqual((api.logins, api.certs), (1, 1))
-        waits = collector.stop_event.waits
+        waits = collector.account.stop_event.waits
         self.assertTrue(waits[0] < waits[1] < waits[2])
         self.assertEqual(collector.counters["reconnects"], 2)
 
     def test_mqtt_authorization_rejection_refreshes_cert_without_repeating_password_login(self):
         collector, api = self.run_supervisor([SessionResult("connect_rejected", auth=True), SessionResult()])
         self.assertEqual((api.logins, api.certs), (1, 2))
-        self.assertEqual(collector.stop_event.waits[0], 300)
+        self.assertEqual(collector.account.stop_event.waits[0], 300)
         self.assertEqual(collector.counters["auth_errors"], 1)
 
     def test_mqtt_session_requests_only_when_missing_or_stale_and_only_uses_get(self):
@@ -602,18 +607,26 @@ class RecoveryTests(unittest.TestCase):
                 created.set()
             def username_pw_set(self, *args): pass
             def tls_set_context(self, *args): pass
+            def max_inflight_messages_set(self, limit): pass
+            def max_queued_messages_set(self, limit): pass
             def connect(self, *args, **kwargs): pass
-            def loop_start(self): self.on_connect(self, None, None, Reason(), None)
-            def subscribe(self, topics): self.on_subscribe(self, None, 1, [Reason(), Reason()], None)
+            def loop(self, timeout):
+                if not hasattr(self, "started"):
+                    self.started = True
+                    self.on_connect(self, None, None, Reason(), None)
+                    self.on_subscribe(self, None, 1, [Reason(), Reason()], None)
+                else:
+                    time.sleep(timeout)
+                return 0
+            def subscribe(self, topics): return 0, 1
             def publish(self, topic, payload, qos, retain):
                 self.sent.append((topic, payload, qos, retain))
                 published.set()
-                return type("Published", (), {"rc": 0})()
+                return Mock(rc=0, is_published=lambda: True)
             def disconnect(self): self.on_disconnect(self, None, None, Reason(), None)
-            def loop_stop(self): pass
         collector = Collector(Config("13800000000", "PASSWORD", "R655TEST1234"),
                               clock=lambda: clock.now, monotonic=lambda: clock.now, mqtt_factory=FakeClient)
-        worker = threading.Thread(target=collector._session, args=("123", ("mqtt.ecoflow.com", 8883, "U", "P")), daemon=True)
+        worker = threading.Thread(target=collector.account._session, args=("123", ("mqtt.ecoflow.com", 8883, "U", "P")), daemon=True)
         worker.start()
         try:
             self.assertTrue(created.wait(2))
@@ -635,7 +648,7 @@ class RecoveryTests(unittest.TestCase):
                 self.assertFalse(header.HasField("pdata"))
                 self.assertFalse(header.HasField("cmd_func"))
         finally:
-            collector.stop_event.set()
+            collector.account.stop_event.set()
             worker.join(timeout=3)
         self.assertFalse(worker.is_alive())
 

@@ -15,8 +15,8 @@ from google.protobuf.empty_pb2 import Empty
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError
 
-from device_models import DeviceIdentity, PRODUCTS
-from recovery import AC_OUTPUT_ENERGY_KEY, merge_packet_fields
+from .device_models import DeviceIdentity, PRODUCTS
+from .recovery import AC_OUTPUT_ENERGY_KEY, merge_packet_fields
 from vendor import ef_river3_pb2 as pb
 
 

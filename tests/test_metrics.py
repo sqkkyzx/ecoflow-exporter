@@ -3,7 +3,7 @@ import unittest
 
 from prometheus_client.parser import text_string_to_metric_families
 
-from metrics import render_metrics
+from ecoflow_exporter.metrics import render_metrics
 
 
 def samples(snapshot):

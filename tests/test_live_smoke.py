@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import urllib.parse
 
 from exporter import Config
-from metrics import render_metrics
+from ecoflow_exporter.metrics import render_metrics
 from validation import live_smoke
 
 

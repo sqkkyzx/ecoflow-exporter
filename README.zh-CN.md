@@ -17,9 +17,9 @@
 
 ## 我的设备能用吗？
 
-| 设备 | v0.5.0 支持情况 |
+| 设备 | v0.6.0 支持情况 |
 |---|---|
-| 中国区睿 RIVER 3 UPS（`R655`） | 已在实机读到电池电量、AC 标志、功率和 AC 输出累计电量 |
+| 中国区睿 RIVER 3 UPS（`R655`） | [以往实机测试](docs/development/validation.md)已读到电池电量、AC 标志、功率和 AC 输出累计电量 |
 | RIVER 3（`R654`） | 可试用，尚未实机验证 |
 | RIVER 3 Plus（`R631`）、DELTA 2（`R331`）、RIVER 2 Pro（`R62`） | 仅识别型号，不提供实时读数或按需补读 |
 | 其他 SN 前缀 | 不提供实时读数，详见[兼容性说明](docs/devices.zh-CN.md) |
@@ -34,12 +34,12 @@
 
 ### 1. 启动 exporter
 
-在新建的空目录中执行以下命令，下载 v0.5.0 的 Compose 文件并固定镜像版本。Exporter 的 `.env` 无需填写设备账号、密码或序列号。
+在新建的空目录中执行以下命令，下载 v0.6.0 的 Compose 文件并固定镜像版本。Exporter 的 `.env` 无需填写设备账号、密码或序列号。测试源码时可[在本地构建](CONTRIBUTING.md#test-a-local-build)。
 
 ```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.5.0/compose.yaml
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/compose.yaml
 cat > .env <<'EOF'
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -49,7 +49,7 @@ docker compose up -d --wait
 curl -fsS --noproxy '*' http://127.0.0.1:9098/healthz
 ```
 
-返回 `ok` 表示进程已启动。首次抓取 `/probe` 时，exporter 才会登录云端。
+返回 `ok` 表示进程已启动。首次抓取 `/probe` 时，exporter 才会登录云端。同一进程内，API 主机、账号和密码均相同的设备共用一次登录和一条 MQTT 连接。订阅、读数和 AC 事件历史按设备分别维护。
 
 ### 2. 添加一台设备
 
@@ -105,7 +105,7 @@ AC 状态取自设备的接入标志。仅凭 `0 W`、数据缺失或 MQTT 断�
 
 ## 仪表盘和告警
 
-- 在 Grafana 导入 [v0.5.0 仪表盘 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.5.0/examples/grafana.json)，选择存有上述指标的 Prometheus 兼容数据源，再选择 `ecoflow` 和 `home-ups`。[导入说明](examples/GRAFANA.md)
+- 在 Grafana 导入 [v0.6.0 仪表盘 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/examples/grafana.json)，选择存有上述指标的 Prometheus 兼容数据源，再选择 `ecoflow` 和 `home-ups`。[导入说明](examples/GRAFANA.md)
 - [8 条告警规则](examples/ALERTS.md)覆盖 AC 中断、低电量和采集异常。请按实际设备别名调整[规则文件](examples/vmalert.yml)，再配置通知渠道。
 
 两项均可选。Exporter 不会自动安装仪表盘、加载规则或发送通知。

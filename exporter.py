@@ -8,12 +8,12 @@ import signal
 import sys
 import threading
 
-from build_info import VERSION
-from cloud import CloudAPI, CloudError, transport_error_code
-from collector import Collector
-from config import BasicAuthError, Config, ConfigError, ServerConfig
-from sessions import SessionPool, SessionPoolFull, SessionPoolStopped, config_fingerprint
-from web import healthcheck, http_server
+from ecoflow_exporter.build_info import VERSION
+from ecoflow_exporter.cloud import CloudAPI, CloudError, transport_error_code
+from ecoflow_exporter.collector import Collector
+from ecoflow_exporter.config import BasicAuthError, Config, ConfigError, ServerConfig
+from ecoflow_exporter.sessions import SessionPool, SessionPoolFull, SessionPoolStopped, config_fingerprint
+from ecoflow_exporter.web import healthcheck, http_server
 
 __all__ = [
     "VERSION", "BasicAuthError", "CloudAPI", "CloudError", "Collector", "Config", "ConfigError",

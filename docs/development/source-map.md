@@ -1,18 +1,22 @@
 # 原始碼與資料索引
 
-所有程式路徑都相對於倉庫根目錄。先看[採集架構](architecture.md)了解會話和快照。變更欄位、型號或補讀條件時，請對照[協議](protocol.md)及[測試指南](testing.md)。
+從倉庫根目錄執行 [exporter.py](../../exporter.py)。執行模組集中在 [ecoflow_exporter/](../../ecoflow_exporter/)，Exporter 離線測試在 [tests/](../../tests/)。Mac 工具及其測試同在 [probe/ecoflow-wifi-cloud-probe/](../../probe/ecoflow-wifi-cloud-probe/)。
+
+先看[採集架構](architecture.md)了解會話和快照。變更欄位、型號或補讀條件時，請對照[協議](protocol.md)及[測試指南](testing.md)。
 
 ## 執行路徑
 
 | 內容 | 路徑 |
 |---|---|
-| 啟動與版本 | [exporter.py](../../exporter.py)、[build_info.py](../../build_info.py) |
-| 設定與 HTTP／TLS | [config.py](../../config.py)、[web.py](../../web.py) |
-| 登入、採集與會話 | [cloud.py](../../cloud.py)、[collector.py](../../collector.py)、[sessions.py](../../sessions.py) |
-| 即時資料與診斷指標 | [metrics.py](../../metrics.py) |
-| 型號對照、識別依據與解碼器選擇 | [device_models.py](../../device_models.py)、[protocol.py](../../protocol.py)、[識別測試](../../test_device_models.py) |
-| 共用協議、補讀與 Mac 入口 | [protocol.py](../../protocol.py)、[recovery.py](../../recovery.py)、[shared.py](../../probe/ecoflow-wifi-cloud-probe/shared.py) |
-| AC 事件 | [`Collector` 與 `_ACEvents`](../../collector.py)、[事件回放](../../test_ac_events.py) |
+| 啟動與版本 | [exporter.py](../../exporter.py)、[ecoflow_exporter/build_info.py](../../ecoflow_exporter/build_info.py) |
+| 設定與 HTTP／TLS | [ecoflow_exporter/config.py](../../ecoflow_exporter/config.py)、[ecoflow_exporter/web.py](../../ecoflow_exporter/web.py) |
+| 會話池與設備採集 | [ecoflow_exporter/sessions.py](../../ecoflow_exporter/sessions.py)、[ecoflow_exporter/collector.py](../../ecoflow_exporter/collector.py) |
+| 帳號登入、憑據與重試 | [ecoflow_exporter/account.py](../../ecoflow_exporter/account.py)、[ecoflow_exporter/cloud.py](../../ecoflow_exporter/cloud.py) |
+| MQTT 連線、訂閱與訊息分派 | [ecoflow_exporter/mqtt_session.py](../../ecoflow_exporter/mqtt_session.py) |
+| 即時資料與診斷指標 | [ecoflow_exporter/metrics.py](../../ecoflow_exporter/metrics.py) |
+| 型號對照、識別依據與解碼器選擇 | [ecoflow_exporter/device_models.py](../../ecoflow_exporter/device_models.py)、[ecoflow_exporter/protocol.py](../../ecoflow_exporter/protocol.py)、[識別測試](../../tests/test_device_models.py) |
+| 共用協議、補讀與 Mac 入口 | [ecoflow_exporter/protocol.py](../../ecoflow_exporter/protocol.py)、[ecoflow_exporter/recovery.py](../../ecoflow_exporter/recovery.py)、[Mac 工具的 shared.py](../../probe/ecoflow-wifi-cloud-probe/shared.py) |
+| AC 事件 | [`Collector` 與 `_ACEvents`](../../ecoflow_exporter/collector.py)、[事件回放](../../tests/test_ac_events.py) |
 | Mac 採集工具 | [probe/ecoflow-wifi-cloud-probe/](../../probe/ecoflow-wifi-cloud-probe/README.md)、[主程式](../../probe/ecoflow-wifi-cloud-probe/probe.py)、[摘要](../../probe/ecoflow-wifi-cloud-probe/console_view.py) |
 | 協議定義與授權 | [vendor/](../../vendor/)、[Protobuf 定義](../../vendor/ef_river3.proto)、[NOTICE](../../NOTICE)、[第三方授權](../../vendor/LICENSE) |
 

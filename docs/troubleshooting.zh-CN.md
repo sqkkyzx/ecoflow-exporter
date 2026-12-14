@@ -59,7 +59,7 @@ ecoflow_collection_state{job="ecoflow",instance="home-ups"} == 1
 | `certification_failed` | 已登录，但未取得 MQTT 凭据。检查 API 连通性和账号权限。 |
 | `connect_failed`、`connect_timeout` | MQTT 连接失败或超时。请检查 DNS、到 MQTT 服务器的出站 TLS 连接、本机时间和受信任的根证书。 |
 | `connect_rejected` | MQTT 服务器拒绝连接。查看 `operation="connect"` 的返回码。 |
-| `subscription_failed`、`subscription_timeout` | 完成订阅前断线，或未及时收到订阅确认。请检查连接稳定性和重连原因。 |
+| `subscription_failed`、`subscription_timeout` | 未能发出订阅请求、完成订阅前断线，或未及时收到订阅确认。请检查同账号其他设备是否仍就绪。 |
 | `subscription_rejected` | 先确认哪一项订阅被拒绝，再核对地区、SN 及账号对设备的访问权限。不能仅凭订阅被拒就认定密码错误。 |
 | `unsupported_model` | 已订阅，但配置的 SN 前缀不支持采集读数。请核对[设备型号表](devices.zh-CN.md)。仅凭产品 ID 无法启用采集。 |
 | `model_conflict` | 已知的型号信息相互矛盾。请核对设备 SN 并纠正目标配置错误。MQTT 重连不会清除冲突，该状态保留到设备会话回收。 |
@@ -77,15 +77,20 @@ ecoflow_mqtt_last_rejection_code{job="ecoflow",instance="home-ups"}
 
 `property` 表示实时上报订阅。`get_reply` 的返回码为 128 表示补读回复订阅被拒绝。故障恢复后仍可能保留拒绝码或 `ecoflow_last_failure_timestamp_seconds`。请结合当前状态和 `ecoflow_last_success_timestamp_seconds` 判断故障是否仍在持续。
 
+### 只有一台设备异常，还是整个账号异常？
+
+- **单台设备异常。** 若共用连接的其他设备仍就绪，请核对异常设备的 SN 和访问权限。订阅被拒后，该设备等待 `ECOFLOW_AUTH_RETRY_SECONDS`（默认 300 秒）再订阅。订阅超时或请求未能进入本地队列时，该设备单独退避重试。设备停止上报时，补读冷却时间也单独计算。
+- **所有设备异常。** 若服务器明确拒绝该连接上所有在用设备的订阅，exporter 会按认证冷却时间刷新 MQTT 凭据并重连。若 `connect_rejected` 的返回码为 134 或 135，会优先用现有登录令牌获取新凭据。详见[凭据和重试设置](configuration.zh-CN.md#重连和-mqtt-凭据)。共享连接断开会清除该连接上所有设备的实时读数，重连后需等待新上报。
+
 ### 因型号问题无法采集时
 
-在 **v0.5.0** 中，`unsupported_model` 和 `model_conflict` 均会导致 `probe_success=0`。Exporter 会省略物理读数并停止发送 GET。请查看 `ecoflow_device_info` 的 `identification` 标签，确认识别依据。
+自 **v0.5.0** 起，`unsupported_model` 和 `model_conflict` 均会导致 `probe_success=0`。Exporter 会省略物理读数并停止发送 GET。请查看 `ecoflow_device_info` 的 `identification` 标签，确认识别依据。
 
 ```promql
 ecoflow_device_info{job="ecoflow",instance="home-ups"}
 ```
 
-若型号查询没有结果，请在 `/metrics` 查看 `ecoflow_exporter_build_info`。**v0.4.0** 不提供型号指标和这两种状态。若使用 **v0.5.0**，请确认采集端保留了此指标，且选中了正确的设备抓取任务。
+若型号查询没有结果，请在 `/metrics` 查看 `ecoflow_exporter_build_info`。**v0.4.0** 不提供型号指标和这两种状态。若使用 **v0.5.0** 或更新版本，请确认采集端保留了此指标，且选中了正确的设备抓取任务。
 
 ## 4. 缺少哪个字段？
 

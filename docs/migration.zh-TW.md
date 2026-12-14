@@ -2,7 +2,7 @@
 
 [English](migration.md) · [简体中文](migration.zh-CN.md) · **繁體中文** · [返回首頁](../README.zh-TW.md)
 
-[快速開始](../README.zh-TW.md)將 Compose 檔與映像固定為 **v0.5.0**。預設的 `latest` 隨 `main` 成功建置而更新，可能與發布版不同。先確認正在執行的版本，再依來源版本選擇步驟。
+[快速開始](../README.zh-TW.md)將 Compose 檔與映像固定為 **v0.6.0**。預設的 `latest` 隨 `main` 成功建置而更新，可能與發布版不同。先確認正在執行的版本，再依來源版本選擇步驟。
 
 ## 升級前
 
@@ -11,6 +11,16 @@
 3. 重新啟動會重置會話計數與最近的 AC 事件，期間發生的變化可能漏報。已寫入的歷史樣本仍保存在監控系統中。
 
 使用 `latest` 等浮動標籤時，請在拉取前保留目前的映像，記錄執行中映像的實際倉庫摘要。v0.1.1 的 Compose 檔直接指定 `latest`。回退時請將舊檔案的 `image` 固定為已記錄的摘要，例如 `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`。
+
+## 從 v0.5.0 升級到 v0.6.0
+
+沿用現有 Basic Auth 任務、SN、別名和告警規則。同一 exporter 程序內，API 主機、帳號與密碼均相同的設備改為共用一次雲端登入和一條 MQTT 連線。`ECOFLOW_MAX_SESSIONS` 仍依設備計數。更換密碼時，請為新舊設備會話並存預留名額，直至舊會話閒置回收。
+
+**逐台檢查** `probe_success`。單台設備訂閱被拒或逾時時，其他設備仍可就緒。共用連線中斷時，使用該連線的所有設備都會清空即時讀數。重連後 AC 事件計數保留，下一次有效旗標重新建立配對基準。
+
+在 `/metrics` 中比較 `ecoflow_exporter_sessions`（設備會話數）、`ecoflow_exporter_account_sessions`（帳號會話數，含等候重試）和 `ecoflow_exporter_mqtt_connections`（已連線的帳號會話數）。請勿跨設備加總 `/probe` 中的登入、取得憑據與連線嘗試次數，同一次操作可能在多台設備上計數。
+
+新增的 `ECOFLOW_MQTT_CREDENTIAL_TTL_SECONDS` 預設為 `86400`。舊版 Compose 檔沿用 exporter 預設值。如需調整，請參照 [compose.yaml](../compose.yaml) 將此變數傳入容器。詳見[重連與 MQTT 憑據](configuration.zh-TW.md#重連與-mqtt-憑據)。
 
 ## 從 v0.4.0 升級到 v0.5.0
 
@@ -34,12 +44,12 @@ v0.1.1 使用 URL 傳遞憑據。自 v0.2.0 起，`/probe` 預設要求 Basic Au
 
 **分步遷移。** 如果必須先升級 exporter，可在新版部署中臨時設定 `EXPORTER_ALLOW_LEGACY_QUERY=true`。舊版 Compose 檔不會轉送該開關。單次請求不能混用 URL 憑據和認證請求標頭。此開關獨立於 TLS。重新載入採集設定，確認目標 URL 僅保留 SN 等參數，已無帳號和密碼，然後設定 `EXPORTER_ALLOW_LEGACY_QUERY=false` 並重建 exporter。歷史標籤與存取日誌不會自動清除。
 
-## 套用並驗證 v0.5.0
+## 套用並驗證 v0.6.0
 
 在部署目錄的 `.env` 中更新 `EXPORTER_IMAGE` 一行，保留其他設定。在 Compose 目錄執行命令。
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.5.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
 ```
 
 下列每條命令都需沿用原來的專案名稱和 Compose 檔案組合。原部署使用 [HTTPS 覆蓋檔](../compose.https.yaml)時，請將下方所有 `docker compose` 換成 `docker compose -f compose.yaml -f compose.https.yaml`。如果未指定 `EXPORTER_TLS_ENABLED`，漏掉覆蓋檔會使服務切回 HTTP。
@@ -51,7 +61,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-如有變動，重新載入採集設定。在 `/metrics` 檢查 `ecoflow_exporter_build_info` 中的 `version="0.5.0"`，再依各設備實際的 `job` 與 `instance` 逐台查詢。受支援設備的電池電量與 AC 狀態均有效且未過期時，以下兩項應都回傳 `1`。
+如有變動，重新載入採集設定。在 `/metrics` 檢查 `ecoflow_exporter_build_info` 中的 `version="0.6.0"`，再依各設備實際的 `job` 與 `instance` 逐台查詢。受支援設備的電池電量與 AC 狀態均有效且未過期時，以下兩項應都回傳 `1`。
 
 ```promql
 up{job="ecoflow",instance="home-ups"}
