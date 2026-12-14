@@ -19,45 +19,75 @@ concurrency:
 
 jobs:
   validate:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Scan reachable commits and checked-out files for secrets
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum --check
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git --redact=100 --no-banner --log-opts=HEAD "$GITHUB_WORKSPACE"
+          ./gitleaks dir --redact=100 --no-banner "$GITHUB_WORKSPACE"
 
-      - name: Build image
-        uses: docker/build-push-action@v6
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          context: .
-          platforms: linux/amd64
-          push: false
-          tags: ecoflow-exporter:ci
+          python-version: '3.12'
+
+      - name: Run offline exporter and Mac probe tests
+        run: |
+          python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
+          python -B -m unittest discover -s . -p 'test_*.py'
+          python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py'
+
+      - name: Check and test alert rules
+        working-directory: examples
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/prometheus.tgz"
+          curl -fsSL --retry 3 -o "$archive" https://github.com/prometheus/prometheus/releases/download/v3.17.0/prometheus-3.17.0.linux-amd64.tar.gz
+          echo "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" --strip-components=1 prometheus-3.17.0.linux-amd64/promtool
+          "$RUNNER_TEMP/promtool" check rules vmalert.yml
+          "$RUNNER_TEMP/promtool" test rules vmalert.test.yml
+
+      - name: Validate Compose and test the local image without device credentials
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.https.yaml config --quiet
+          docker build -t ecoflow-exporter:ci .
+          bash .github/scripts/smoke-container.sh ecoflow-exporter:ci linux/amd64
 
   publish:
-    if: github.event_name == 'push'
+    needs: validate
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -65,9 +95,11 @@ jobs:
 
       - name: Generate image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=false
           tags: |
             type=ref,event=branch
             type=ref,event=tag
@@ -76,7 +108,7 @@ jobs:
 
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -91,27 +123,8 @@ jobs:
         run: |
           set -euo pipefail
           for platform in linux/amd64 linux/arm64; do
-            id=$(docker run -d --pull=always --platform "$platform" -p 127.0.0.1::9098 "$IMAGE")
-            trap 'docker logs "$id" && docker rm -f "$id"' EXIT
-            url="http://$(docker port "$id" 9098/tcp)"
-            # Docker can accept and reset a connection before Python starts listening.
-            deadline=$((SECONDS + 45))
-            until curl -fs --max-time 3 "$url/healthz" | grep -Fx ok; do
-              test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
-              if (( SECONDS >= deadline )); then
-                echo "$platform did not become healthy in time" >&2
-                exit 1
-              fi
-              sleep 1
-            done
-            curl -fsS "$url/metrics" | grep -Fx 'ecoflow_exporter_sessions 0'
-            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/readyz")" = 503
-            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/probe")" = 400
-            docker stop --timeout 30 "$id"
-            test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
-            docker rm "$id"
-            trap - EXIT
-            echo "$platform smoke test passed"
+            docker pull --platform "$platform" "$IMAGE"
+            bash .github/scripts/smoke-container.sh "$IMAGE" "$platform"
           done
 
       - name: Publish tested image tags
@@ -122,6 +135,10 @@ jobs:
           set -euo pipefail
           args=()
           while IFS= read -r tag; do
+            if [[ "$tag" == *:latest && "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "Refusing to update latest outside main" >&2
+              exit 1
+            fi
             if [[ -n "$tag" ]]; then args+=(--tag "$tag"); fi
           done <<< "$TAGS"
           docker buildx imagetools create "${args[@]}" "$IMAGE"

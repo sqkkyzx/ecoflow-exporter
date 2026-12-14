@@ -1,5 +1,6 @@
 """Bounded local smoke test of the actual /probe HTTP response."""
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,16 @@ from exporter import Config, ServerConfig, SessionPool, http_server
 
 class SmokeError(RuntimeError):
     """Only controlled error codes may be printed or saved."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def basic_token(config):
+    raw = f"{config.account}:{config.password}"
+    return base64.b64encode(raw.encode("utf-8")).decode("ascii")
 
 
 def configure_ca():
@@ -54,7 +65,9 @@ def configure_ca():
 
 def parse_scrape(body, config):
     """Validate one response before persisting anything, including during warm-up."""
-    for secret in (config.account, config.password, config.sn):
+    # vmagent attaches the sn target label after scraping. Raw exporter output
+    # and the local test artifacts must still omit the serial number.
+    for secret in (config.account, config.password, config.sn, basic_token(config)):
         escaped = secret.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
         if any(value.encode() in body for value in (secret, escaped, urllib.parse.quote_plus(secret))):
             raise SmokeError("credential_in_metrics")
@@ -102,6 +115,8 @@ def parse_scrape(body, config):
         raise SmokeError("inconsistent_probe_success")
 
     counters = {
+        "ac_outages": value("ecoflow_ac_outages_total"),
+        "ac_restores": value("ecoflow_ac_restores_total"),
         "messages": value("ecoflow_mqtt_messages_total"),
         "decoded_live": value("ecoflow_live_messages_total"),
         "cached": value("ecoflow_cached_messages_total"),
@@ -123,11 +138,10 @@ def parse_scrape(body, config):
 
 
 def check_probes(config, output_dir, *, duration=145, interval=10, check_recovery=False):
-    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    query = urllib.parse.urlencode({"account": config.account, "password": config.password,
-                                    "sn": config.sn, "device_name": config.device_name,
-                                    "api_host": config.api_host})
-    url = f"http://127.0.0.1:{config.port}/probe?{query}"
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    query = urllib.parse.urlencode({"sn": config.sn, "device_name": config.device_name})
+    request = urllib.request.Request(f"http://127.0.0.1:{config.port}/probe?{query}")
+    request.add_unredirected_header("Authorization", "Basic " + basic_token(config))
     started = time.monotonic()
     summary = {"probe_live_passed": False, "port": config.port, "http_scrapes": 0,
                "ready_scrapes": 0, "stale_observed": [], "recovery_observed": False,
@@ -136,7 +150,7 @@ def check_probes(config, output_dir, *, duration=145, interval=10, check_recover
     pending_stale = False
     try:
         while time.monotonic() - started < duration:
-            with local.open(url, timeout=3) as response:
+            with local.open(request, timeout=3) as response:
                 if response.status != 200:
                     raise SmokeError("unexpected_http_status")
                 body = response.read()
@@ -207,8 +221,9 @@ def main():
         print("No saved Keychain password; live test skipped.")
         return 2
     settings = ServerConfig(listen="127.0.0.1")
-    config = Config.from_probe({"account": profile["phone"], "password": password,
-                                "sn": profile["sn"]}, settings)
+    config = Config.from_env({"ECOFLOW_ACCOUNT": profile["phone"], "ECOFLOW_PASSWORD": password,
+                              "ECOFLOW_SN": profile["sn"], "EXPORTER_LISTEN": settings.listen,
+                              "EXPORTER_PORT": settings.port})
     output_dir = ROOT / ".agents/validation" / ("recovery" if args.check_recovery else "live")
     output_dir.mkdir(parents=True, exist_ok=True)
     pool = SessionPool(settings)

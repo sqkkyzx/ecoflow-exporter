@@ -1,0 +1,113 @@
+# 使用前核對最後一條規則的預期 instance。每個 job 中的別名必須唯一。
+# up 只看近 1 分鐘，採集停止時不沿用更早的抓取結果。
+# 先按設備匹配，再只保留 job、instance。告警不傳遞設備序號。
+groups:
+  - name: ecoflow
+    interval: 15s
+    rules:
+      - alert: EcoFlowACDisconnected
+        expr: |
+          max by (job, instance) (
+            (ecoflow_ac_connected{job="ecoflow"} == 0)
+            and on (job, instance, sn, device) (ecoflow_metric_available{job="ecoflow", metric="ac_connected"} == 1)
+            and on (job, instance, sn) (last_over_time(up{job="ecoflow"}[1m]) == 1)
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 的 AC 輸入未接入'
+          description: '設備回報 AC 接入旗標為 0。請核對市電、插座與輸入線。'
+
+      # 15 秒抓取週期。兩個計數都要增加，完整時長來自同一次連續觀測。
+      # 即使有一次抓取看見旗標 0，也保留短暫中斷的通知。
+      - alert: EcoFlowACBriefInterruption
+        expr: |
+          max by (job, instance) (
+            (ecoflow_ac_last_outage_duration_seconds{job="ecoflow"} < 15)
+            and (increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0)
+            and (increase(ecoflow_ac_restores_total{job="ecoflow"}[2m]) > 0)
+            and (ecoflow_ac_last_restore_timestamp_seconds{job="ecoflow"} >= ecoflow_ac_last_outage_timestamp_seconds{job="ecoflow"})
+            and (ecoflow_ac_connected{job="ecoflow"} == 1)
+            and on (job, instance, sn, device) (ecoflow_metric_available{job="ecoflow", metric="ac_connected"} == 1)
+            and on (job, instance, sn) (last_over_time(up{job="ecoflow"}[1m]) == 1)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 的 AC 曾短暫中斷，現已接入'
+          description: '最近一次連續觀測到的中斷約 {{ printf "%.1f" $value }} 秒。請檢查供電記錄。'
+
+      - alert: EcoFlowBatteryLow
+        expr: |
+          max by (job, instance) (
+            (ecoflow_battery_soc_percent{job="ecoflow"} >= 10)
+            and (ecoflow_battery_soc_percent{job="ecoflow"} < 30)
+            and on (job, instance, sn, device) (ecoflow_metric_available{job="ecoflow", metric="battery_soc_percent"} == 1)
+            and on (job, instance, sn) (last_over_time(up{job="ecoflow"}[1m]) == 1)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 的電量低於 30%'
+          description: '剩餘電量 {{ printf "%.1f" $value }}%。請檢查充電狀態與負載。'
+
+      - alert: EcoFlowBatteryCritical
+        expr: |
+          max by (job, instance) (
+            (ecoflow_battery_soc_percent{job="ecoflow"} < 10)
+            and on (job, instance, sn, device) (ecoflow_metric_available{job="ecoflow", metric="battery_soc_percent"} == 1)
+            and on (job, instance, sn) (last_over_time(up{job="ecoflow"}[1m]) == 1)
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 的電量低於 10%'
+          description: '剩餘電量 {{ printf "%.1f" $value }}%。請立即確認備援供電與關機安排。'
+
+      - alert: EcoFlowMQTTUnavailable
+        expr: |
+          max by (job, instance) (
+            ((ecoflow_mqtt_connected{job="ecoflow"} == 0) or (ecoflow_mqtt_subscribed{job="ecoflow"} == 0))
+            and on (job, instance, sn) (last_over_time(up{job="ecoflow"}[1m]) == 1)
+          )
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 的 MQTT 連線或訂閱中斷'
+          description: '已持續 1 分鐘。請檢查雲端登入、網路和訂閱狀態。'
+
+      # probe_success 同時要求有效電量與 AC 旗標。整條序列缺失時也應告警。
+      - alert: EcoFlowTelemetryUnavailable
+        expr: |
+          max by (job, instance) (
+            (last_over_time(up{job="ecoflow"}[1m]) == 1)
+            unless on (job, instance, sn) (probe_success{job="ecoflow"} == 1)
+            unless on (job, instance, sn) (ecoflow_mqtt_connected{job="ecoflow"} == 0)
+            unless on (job, instance, sn) (ecoflow_mqtt_subscribed{job="ecoflow"} == 0)
+          )
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.instance }} 的關鍵資料缺失或已過期'
+          description: '已持續 2 分鐘。請檢查電量與 AC 旗標的可用性和接收時間。'
+
+      - alert: EcoFlowScrapeFailed
+        expr: max by (job, instance) (last_over_time(up{job="ecoflow"}[1m]) == 0)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 的抓取失敗'
+          description: '已持續 1 分鐘。請檢查 exporter、網路、TLS 和認證設定。'
+
+      # 每台預期設備各用一個 absent_over_time，以 or 相連。見 ALERTS.md。
+      - alert: EcoFlowTargetMissing
+        expr: absent_over_time(up{job="ecoflow", instance="home-ups"}[1m])
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.instance }} 的抓取目標消失'
+          description: '沒有收到 up 樣本。請檢查目標清單、採集程序與資料寫入。'

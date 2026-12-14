@@ -6,6 +6,7 @@
 !protocol.py
 !recovery.py
 !metrics.py
+!scripts/generate_tls.py
 !LICENSE
 !NOTICE
 !vendor/

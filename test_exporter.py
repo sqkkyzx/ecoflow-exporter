@@ -1,4 +1,5 @@
 import base64
+import http.client
 import json
 from pathlib import Path
 import socket
@@ -66,6 +67,39 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ConfigError) as error:
                 Config.from_env({**self.env(), key: value})
             self.assertNotIn(value, str(error.exception))
+
+    def test_tls_environment_switch_and_compatibility(self):
+        switch = "EXPORTER_TLS_ENABLED"
+        cert, key = "EXPORTER_TLS_CERT_FILE", "EXPORTER_TLS_KEY_FILE"
+        paths = {cert: "custom.crt", key: "custom.key"}
+
+        def pair(env):
+            settings = ServerConfig.from_env(env)
+            return settings.tls_cert_file, settings.tls_key_file
+
+        self.assertEqual(pair({}), ("", ""))
+        self.assertEqual(pair(paths), ("custom.crt", "custom.key"))
+        for value in ("true", "TrUe", "1"):
+            self.assertEqual(pair({switch: value}), ("/run/exporter-tls/tls.crt", "/run/exporter-tls/tls.key"))
+            self.assertEqual(pair({switch: value, **paths}), ("custom.crt", "custom.key"))
+        for value in ("false", "FaLsE", "0"):
+            self.assertEqual(pair({switch: value, **paths}), ("", ""))
+        for env in ({switch: "true", cert: "custom.crt"}, {switch: "1", key: "custom.key"},
+                    {switch: ""}, {switch: "yes"}, {switch: "2"}):
+            with self.subTest(env=env), self.assertRaises(ConfigError):
+                pair(env)
+
+    def test_legacy_query_is_disabled_by_default_and_requires_a_valid_boolean(self):
+        key = "EXPORTER_ALLOW_LEGACY_QUERY"
+        self.assertIs(ServerConfig.from_env({}).allow_legacy_query, False)
+        for value, expected in (("true", True), ("TrUe", True), ("1", True),
+                                ("false", False), ("FaLsE", False), ("0", False)):
+            with self.subTest(value=value):
+                self.assertIs(ServerConfig.from_env({key: value}).allow_legacy_query, expected)
+        for value in ("", "yes", "2", "PRIVATE_INVALID_VALUE"):
+            with self.subTest(value=value), self.assertRaises(ConfigError) as error:
+                ServerConfig.from_env({key: value})
+            self.assertNotIn("PRIVATE_INVALID_VALUE", str(error.exception))
 
 
 class StateTests(unittest.TestCase):
@@ -343,43 +377,141 @@ class ProbeSessionTests(unittest.TestCase):
         self.pool.snapshot(config)
         self.assertEqual(len(self.FakeCollector.created), 2)
 
-    def test_probe_http_reuses_session_and_does_not_return_credentials(self):
-        server = http_server(self.pool, "127.0.0.1", 0)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        query = urllib.parse.urlencode({"account": "13800000000", "password": "PRIVATE_PASSWORD",
-                                        "sn": "R655TEST1234", "device_name": "ups"})
-        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        try:
-            for _ in range(2):
-                with local.open(f"http://127.0.0.1:{server.server_port}/probe?{query}", timeout=2) as response:
-                    body = response.read()
-                    self.assertEqual(response.status, 200)
-                    self.assertNotIn(b"PRIVATE_PASSWORD", body)
-                    self.assertNotIn(b"R655TEST1234", body)
-                    self.assertIn(b'probe_success{device="ups"} 0.0', body)
-            self.assertEqual(len(self.FakeCollector.created), 1)
-        finally:
-            self.pool.stop()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+    @staticmethod
+    def basic(credentials="13800000000:PRIVATE_PASSWORD"):
+        return "Basic " + base64.b64encode(credentials.encode("utf-8")).decode("ascii")
 
-    def test_probe_rejects_missing_credentials_without_creating_session(self):
-        server = http_server(self.pool, "127.0.0.1", 0)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+    def serve_probe(self, pool):
+        server = http_server(pool, "127.0.0.1", 0)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
-        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        try:
-            with self.assertRaises(urllib.error.HTTPError) as error:
-                local.open(f"http://127.0.0.1:{server.server_port}/probe?sn=R655TEST1234", timeout=2)
-            self.assertEqual(error.exception.code, 400)
-            self.assertEqual(self.FakeCollector.created, [])
-        finally:
-            self.pool.stop()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+        self.addCleanup(pool.stop)
+        self.addCleanup(thread.join, timeout=2)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def fetch(*authorizations, params=None):
+            client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+            try:
+                query = "?" + urllib.parse.urlencode(params) if params else ""
+                client.putrequest("GET", "/probe" + query)
+                for value in authorizations:
+                    client.putheader("Authorization", value)
+                client.endheaders()
+                response = client.getresponse()
+                body = response.read()
+                received = response.headers.as_bytes() + body
+                for secret in ("13800000000", "ops@example.invalid", "R655TEST1234", "R654TEST5678", "PRIVATE_PASSWORD"):
+                    self.assertNotIn(secret.encode().lower(), received.lower())
+                for auth in authorizations:
+                    token = auth.partition(" ")[2]
+                    if token:
+                        self.assertNotIn(token.encode(), received)
+                if response.status == 401:
+                    self.assertRegex(response.getheader("WWW-Authenticate", ""), r"^Basic(?: |$)")
+                return response.status, body
+            finally:
+                client.close()
+
+        return fetch
+
+    def test_probe_http_reuses_session_and_does_not_return_credentials(self):
+        fetch = self.serve_probe(self.pool)
+        password = " PRIVATE_PASSWORD:密碼 :|+%&=?# "
+        auth = self.basic(f"+86 13800000000:{password}")
+        for name in ("ups", "river3"):
+            status, body = fetch(auth, params={"sn": "r655test1234", "device_name": name,
+                                               "api_host": "api-cn.ecoflow.com"})
+            self.assertEqual(status, 200)
+            self.assertIn(f'probe_success{{device="{name}"}} 0.0'.encode(), body)
+        self.assertEqual(len(self.FakeCollector.created), 1)
+        config = self.FakeCollector.created[0].config
+        self.assertEqual((config.account, config.sn, config.password), ("13800000000", "R655TEST1234", password))
+
+    def test_probe_one_account_isolates_devices_and_reuses_each_session(self):
+        fetch = self.serve_probe(self.pool)
+        auth = self.basic()
+        devices = ("R655TEST1234", "R654TEST5678")
+        for sn in devices * 2:
+            self.assertEqual(fetch(auth, params={"sn": sn})[0], 200)
+        self.assertEqual([c.config.sn for c in self.FakeCollector.created], list(devices))
+
+    def test_probe_accepts_email_with_nondefault_api_host(self):
+        fetch = self.serve_probe(self.pool)
+        auth = self.basic("ops@example.invalid:PRIVATE_PASSWORD")
+        status, _ = fetch(auth, params={"sn": "R655TEST1234", "api_host": "api.ecoflow.com"})
+        self.assertEqual(status, 200)
+        config = self.FakeCollector.created[0].config
+        self.assertEqual((config.account, config.api_host), ("ops@example.invalid", "api.ecoflow.com"))
+
+    def test_probe_missing_malformed_and_duplicate_authorization_are_challenged(self):
+        fetch = self.serve_probe(self.pool)
+        auth = self.basic()
+        cases = {
+            "missing": (),
+            "empty": ("",),
+            "no token": ("Basic",),
+            "wrong scheme": ("Bearer PRIVATE_PASSWORD",),
+            "invalid base64": (auth + "!",),
+            "invalid utf8": ("Basic " + base64.b64encode(b"13800000000:\xff").decode(),),
+            "missing colon": (self.basic("13800000000"),),
+            "old account and sn": (self.basic("13800000000|R655TEST1234:PRIVATE_PASSWORD"),),
+            "multiple pipes": (self.basic("13800000000|R655TEST1234|extra:PRIVATE_PASSWORD"),),
+            "empty account": (self.basic(":PRIVATE_PASSWORD"),),
+            "empty password": (self.basic("13800000000:"),),
+            "control character": (self.basic("13800000000:p\r\nwd"),),
+            "control in account": (self.basic("13800000000\t:PRIVATE_PASSWORD"),),
+            "delete": (self.basic("13800000000:p\x7fwd"),),
+            "oversized header": ("Basic " + "A" * 8192,),
+            "duplicate": (auth, auth),
+        }
+        for case, headers in cases.items():
+            with self.subTest(case=case):
+                self.assertEqual(fetch(*headers)[0], 401)
+                self.assertEqual(fetch(*headers, params={"sn": "R655TEST1234"})[0], 401)
+        self.assertEqual(self.FakeCollector.created, [])
+
+    def test_probe_invalid_target_and_unknown_query_do_not_start_collectors(self):
+        fetch = self.serve_probe(self.pool)
+        auth = self.basic()
+        sn = "R655TEST1234"
+        for header, params in (
+            (self.basic("invalid:PRIVATE_PASSWORD"), {"sn": sn}),
+            (self.basic("138:00000000:PRIVATE_PASSWORD"), {"sn": sn}),
+            (auth, None),
+            (auth, {"sn": ""}),
+            (auth, {"sn": "bad-sn"}),
+            (auth, [("sn", sn), ("sn", sn)]),
+            (auth, {"sn": sn, "api_host": "invalid.example"}),
+            (auth, {"sn": sn, "unknown": "value"}),
+            (auth, {"sn": sn, "device_name": "ups-R655Test1234"}),
+            (auth, {"sn": sn, "device_name": "ups-138 0000 0000"}),
+            (auth, {"sn": sn, "device_name": "ups-PRIVATE_PASSWORD"}),
+            (auth, [("sn", sn), ("device_name", "ups"), ("device_name", "other")]),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(fetch(header, params=params)[0], 400)
+        self.assertEqual(self.FakeCollector.created, [])
+
+    def test_probe_query_credentials_require_opt_in_and_cannot_mix_with_basic(self):
+        credentials = {"account": "13800000000", "password": "PRIVATE_PASSWORD"}
+        target = {"sn": "R655TEST1234"}
+        default = self.serve_probe(self.pool)
+        legacy = self.serve_probe(SessionPool(ServerConfig(allow_legacy_query=True),
+                                              collector_factory=self.FakeCollector))
+        self.assertEqual(default(params={**target, **credentials})[0], 400)
+        self.assertEqual(legacy()[0], 401)
+        self.assertEqual(legacy(params=target)[0], 401)
+        self.assertEqual(legacy(params=credentials)[0], 400)
+        for fetch in (default, legacy):
+            self.assertEqual(fetch(self.basic(), params={**target, **credentials})[0], 400)
+            for key, value in credentials.items():
+                self.assertEqual(fetch(params={**target, key: value})[0], 400)
+                self.assertEqual(fetch(self.basic(), params={**target, key: value})[0], 400)
+        self.assertEqual(self.FakeCollector.created, [])
+        self.assertEqual(legacy(params={**target, **credentials})[0], 200)
+        self.assertEqual(legacy(self.basic(), params=target)[0], 200)
+        self.assertEqual(len(self.FakeCollector.created), 1)
 
 
 class RecoveryTests(unittest.TestCase):

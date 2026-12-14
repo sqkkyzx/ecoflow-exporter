@@ -1,5 +1,63 @@
 # 驗證記錄
 
+## v0.2.0 · AC 事件、可選告警、儀表板與雙架構容器 · 2026-12-14
+
+### 兩次抓取間的 7 秒中斷
+
+在臨時 Debian 13 ARM64 虛擬機內，使用本機建置的 Linux 容器。測試入口將雲端替換為合成訊息，執行映像內的 Collector、會話池和 HTTPS 服務。Prometheus 3.17.0 透過 Basic Auth 每 15 秒抓取 `/probe`，信任自簽公開憑證，並載入 [告警規則](examples/vmalert.yml)。首次接入後第 3 秒送入斷開，第 10 秒送入恢復。
+
+| 查詢結果 | 第一次抓取 | 第二次抓取 |
+|---|---:|---:|
+| `ecoflow_ac_connected` | 1 | 1 |
+| `ecoflow_ac_outages_total` | 0 | 1 |
+| `ecoflow_ac_restores_total` | 0 | 1 |
+| `ecoflow_ac_last_outage_duration_seconds` | 無樣本 | 7.007 |
+
+兩個事件時間戳均有值，`EcoFlowACBriefInterruption` 進入 `firing`。測試沒有把告警送到外部。另以 [Protobuf 與假時鐘回放](test_ac_events.py) 驗證重複訊息、初始值、快取、失聯、過期、跨時鐘變化、別名、設備隔離及回收行為。
+
+### 建置與測試
+
+- macOS Python 3.13、Linux ARM64 及以 QEMU 執行的 Linux AMD64 各通過 79 項 exporter 測試及 48 項 Mac 工具測試。Linux 兩組測試在 Docker 內停用網路執行。未使用真實帳密、設備或鑰匙圈。
+- Docker 26.1.5 兩架構均建置成功。基礎映像 `python:3.12-slim-bookworm` 從 Docker 官方映像的 ECR Public 來源取得，與 Docker Hub 核對索引摘要一致。兩種映像均以 `10001:10001` 執行，未包含本機設定、密鑰、範例、抓取配置或測試檔案。
+- [容器檢查](.github/scripts/smoke-container.sh) 在兩個架構均通過。一次性產證後私鑰為 `10001:10001`、`0600`，服務唯讀掛載。HTTP 和 HTTPS 均確認 `/healthz`、空池統計、`/readyz` 回 503、無認證 `/probe` 回 401、容器健康檢查和正常停止。另以 Compose 2.26.1 實測同一組檔案在 HTTPS 與純 HTTP 之間切換，兩次均達到 `healthy`。
+- [規則測試](examples/vmalert.test.yml) 的 8 組情境通過 promtool 3.17.0 和 VictoriaMetrics 1.158.0 的 vmalert、vmalert-tool 檢查。已在隔離的 Grafana OSS 12.3.3 匯入 [15 個面板](examples/grafana.json)，21 條查詢經 Grafana API 取回 Prometheus 資料，另以 6 組合成情境完成 126 項查詢檢查。未對瀏覽器畫面做人工驗收。
+- [發布流程](.github/workflows/publish-container.yml) 已通過 actionlint、ShellCheck 和本機標籤模擬。metadata-action 對 `v0.1.1` 和 `v0.2.0` 均未生成 `latest`，而 `main` 會生成。Gitleaks 8.30.1 掃描本機可達提交及候選公開檔案未發現密鑰。未觸發遠端 Actions 或發布映像。
+
+**實機邊界**　尚未在本版以真實設備對照市電中斷、恢復、旗標上報延遲與最終通知送達。也未重新確認手機 App 完全退出時的長期運行。下方早期開發記錄中的容器驗證缺口已由本節補上。
+
+## v0.2.0 開發版 · 匯出端 TLS 開關與容器產證入口 · 2026-12-14
+
+- macOS 上用相同的憑證檔分別設 `EXPORTER_TLS_ENABLED=true` 和 `false`，原生 Python 進程與健康檢查分別使用 HTTPS 和 HTTP。開啟 TLS 但缺少檔案時退出碼為 2。Compose 2.39.4 通過預設值、顯式開關及舊覆蓋檔合併檢查。
+- 以映像中的程式檔案在本機執行 `--generate-tls`，驗證只產生證書與私鑰、名稱設定、禁止覆寫及停用網路服務。根目錄 71 項和 Mac 工具 48 項離線測試通過。容器內 root 移交新私鑰權限的行為以 mock 驗證。此機無 Docker 引擎，未實跑 Linux 容器。
+- 使用 Prometheus 3.17.0 和 vmagent 1.158.0 原生抓取，HTTP、HTTPS 嚴格驗證及 HTTPS 跳過驗證三種情形均取得兩台合成設備的獨立讀數。嚴格驗證模式下，使用錯誤的名稱或不受信任的憑證時兩者均拒絕連線，沒有傳送 HTTP 請求。沒有修改使用者的採集設定或連線真實設備。
+
+## v0.2.0 開發版 · 自簽 HTTPS 直連 · 2026-12-14
+
+- [自簽工具](scripts/generate_tls.py) 分別使用 macOS 的 LibreSSL 3.3.6 及 OpenSSL 3.6.4 通過 8 項傳輸測試。含 DNS 和 IP SAN、私鑰 `0600`、拒絕覆寫、未受信任的憑證、錯誤名稱及只有 CN 的憑證。根目錄 68 項、Mac 工具 48 項離線測試通過。
+- 原生 Python 啟動 `0.2.0-dev`，以 `curl --cacert` 與 `--healthcheck` 驗證 HTTPS。錯誤名稱時健康檢查失敗，私鑰不存在時拒絕啟動，SIGTERM 可正常停止。Compose 2.39.4 基礎配置及 HTTPS 覆蓋檔均通過解析，已核對唯讀掛載與環境變數。此 Mac 無可用 Docker 引擎，未驗證 Linux 容器實際掛載及權限。
+- Prometheus 3.17.0 和 vmagent 1.158.0 在回環網路直接連線合成設備。以 IP 抓取、`server_name: ecoflow-exporter` 校驗 DNS SAN，`ca_file` 只含工具產生的公開憑證。HTTP 和 HTTPS 搭配明文及讀檔的四種組合均通過，下節的雙設備讀數、標籤和 remote write 檢查也通過。
+- 分別改用另一張同名憑證及錯誤的 `server_name`，兩種採集端都顯示 `down`，未收到 `/probe` 請求，也未建立設備會話。將兩張同名公開憑證以不同順序合併為信任檔後，兩種採集端均可成功驗證。未在正式環境換證或登入 EcoFlow。
+
+## 開發版 · Basic Auth 與獨立 sn 標籤 · 2026-12-14
+
+- macOS 回環測試使用 Prometheus 3.17.0 和 vmagent 1.158.0。同一個 job 配置兩台合成設備，分別測試 HTTP、HTTPS 搭配 YAML 明文或獨立憑據檔的四種組合。`promtool check config` 與 vmagent 嚴格配置檢查均通過。
+- 兩個客戶端的兩個目標均為 `up`。每次 Basic 標頭都只包含帳號和 App 密碼，抓取參數只有 `sn` 和 `device_name`。反覆抓取共建立兩條會話，每台一條。未連線真實設備或 EcoFlow 雲端。
+- vmagent 以 remote write 寫入本機 Prometheus，另加測試標籤與直接抓取的樣本區分。兩條路徑查得的電量都分別為 12.5% 和 88.5%，`sn`、`instance` 和 `device` 均與各自設備一致，沒有 `exported_sn`。
+- `sn` 在設定頁、目標頁、抓取 URL 和入庫標籤可見。目標 API 和本次採集端日誌未見合成帳密或完整 Basic 編碼。明文設定時，Prometheus `/api/v1/status/config` 和 vmagent `/config` 顯示帳號並遮蔽密碼。讀檔時兩者均未顯示帳密。
+- 根目錄 64 項、Mac 工具 48 項離線測試通過。已核對 README 中的 job 與 [範例](vmagent.yml) 一致。基礎 Compose 和 HTTPS 覆蓋檔通過 `config --quiet`，此次未啟動容器。
+
+## 歷史開發版 · Basic Auth · 2026-12-13
+
+這次測試使用已撤回的組合使用者名稱。關於 SN 的傳遞與可見範圍，以 2026-12-14 的結果為準。
+
+- 在 macOS 使用 Prometheus 3.17.0 與 vmagent 1.158.0，各以 HTTP 及 HTTPS 抓取新版 exporter。分別測試 YAML 明文與獨立憑據檔，兩個客戶端都能傳入包含中文、冒號、井號及單引號的合成密碼。`promtool check config` 與 vmagent 嚴格配置檢查均通過。
+- 明文模式下，Prometheus `/api/v1/status/config` 和 vmagent `/config` 均可見包含帳號與 SN 的使用者名稱，密碼有遮蔽。使用憑據檔時，這兩個配置端點均未顯示帳號、SN 和密碼。
+- 每種模式的兩個客戶端都顯示 `up`，每個客戶端至少抓取兩次，相同設備共用一條會話。實際抓取路徑只有 `/probe?device_name=home-ups`。Prometheus 查得合成的 12.5% 電量，業務標籤為 `device`、`instance` 和 `job`。目標 API 與採集日誌中未命中合成帳號、密碼、完整 SN 或 Basic 編碼。
+- 另一項使用憑據檔的回環測試確認 vmagent 不跟隨 302 跳轉，`/targets`、`/api/v1/targets`、`/service-discovery`、`/config` 及寫入本機測試接收器的設備指標未顯示合成憑據。
+- 根目錄 63 項、Mac 工具 48 項離線測試通過。[傳輸測試](test_transport.py) 用本機 socket 模擬不同來源地址，確認程式不按地址推斷 HTTP 或 HTTPS。TLS 主機名稱錯誤時驗證失敗，憑證配置不完整時拒絕啟動。
+- 基礎 Compose、指定宿主機發布 IP 及 HTTPS 覆蓋檔均通過配置檢查。按 Docker 白名單複製原始碼後，原生啟動、健康檢查、無憑據 `/probe` 回 401 及 SIGTERM 停止均通過。Gitleaks 掃描公開工作檔與本機 Git 歷史未檢出密鑰。
+- 本次無真實 EcoFlow 登入。未測試實際 VPN 通道、跨機網路、正式代理或此開發版的 Linux 容器。HTTP 本身不加密 Basic 標頭，部署者需自行確認傳輸通道是否可信。
+
 ## v0.1.1 · 2026-12-13
 
 以下是本機原始碼的結果。環境為 macOS、Python 3.13、中國區 RIVER 3 UPS。兩次都使用 macOS 根證書驗證 HTTPS 和 MQTT TLS，監聽 `127.0.0.1:9098`，每次從實際 `/probe` 回應解析指標，未直接讀取會話池。測試均已停止。

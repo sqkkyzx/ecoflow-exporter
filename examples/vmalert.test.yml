@@ -1,0 +1,252 @@
+rule_files:
+  - vmalert.yml
+evaluation_interval: 15s
+
+# a、b 只是合成匹配鍵。輸出的告警只應包含 job、instance 和 severity。
+tests:
+  - name: 已抓到 AC 未接入，恢復時仍報短暫中斷
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1+0x9'
+      - series: 'ecoflow_metric_available{job="ecoflow",instance="home-ups",sn="a",device="ups",metric="ac_connected"}'
+        values: '1+0x9'
+      - series: 'ecoflow_ac_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0 1+0x7'
+      - series: 'ecoflow_ac_outages_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 1 1 2+0x6'
+      - series: 'ecoflow_ac_restores_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 0 1 2+0x6'
+      - series: 'ecoflow_ac_last_outage_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 12 12 35+0x6'
+      - series: 'ecoflow_ac_last_restore_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ _ 19 42+0x6'
+      - series: 'ecoflow_ac_last_outage_duration_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ _ 7+0x7'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: EcoFlowACDisconnected
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的 AC 輸入未接入'
+              description: '設備回報 AC 接入旗標為 0。請核對市電、插座與輸入線。'
+      - eval_time: 30s
+        alertname: EcoFlowACDisconnected
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: &brief
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: warning}
+            exp_annotations:
+              summary: 'home-ups 的 AC 曾短暫中斷，現已接入'
+              description: '最近一次連續觀測到的中斷約 7.0 秒。請檢查供電記錄。'
+      - {eval_time: 45s, alertname: EcoFlowACBriefInterruption, exp_alerts: *brief}
+
+  - name: 兩次抓取之間中斷 7 秒，計數清零不再觸發
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1+0x12'
+      - series: 'ecoflow_metric_available{job="ecoflow",instance="home-ups",sn="a",device="ups",metric="ac_connected"}'
+        values: '1+0x12'
+      - series: 'ecoflow_ac_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1+0x12'
+      - series: 'ecoflow_ac_outages_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 1+0x9 0 0'
+      - series: 'ecoflow_ac_restores_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 1+0x9 0 0'
+      - series: 'ecoflow_ac_last_outage_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 3+0x9 stale _'
+      - series: 'ecoflow_ac_last_restore_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 10+0x9 stale _'
+      - series: 'ecoflow_ac_last_outage_duration_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 7+0x9 stale _'
+      - series: 'probe_success{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: EcoFlowACDisconnected
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: *brief
+      - eval_time: 1m
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: *brief
+      - eval_time: 2m30s
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: EcoFlowACBriefInterruption
+        exp_alerts: []
+
+  - name: 恢復時缺少連續觀測的時長，不推測短暫中斷
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1 1 1'
+      - series: 'ecoflow_metric_available{job="ecoflow",instance="home-ups",sn="a",device="ups",metric="ac_connected"}'
+        values: '1 1 1'
+      - series: 'ecoflow_ac_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 1 1'
+      - series: 'ecoflow_ac_outages_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 1 2'
+      - series: 'ecoflow_ac_restores_total{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 1 2'
+      - series: 'ecoflow_ac_last_outage_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 3 15'
+      - series: 'ecoflow_ac_last_restore_timestamp_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ 10 30'
+      - series: 'ecoflow_ac_last_outage_duration_seconds{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '_ _ 15'
+    alert_rule_test:
+      - {eval_time: 15s, alertname: EcoFlowACBriefInterruption, exp_alerts: []}
+      - {eval_time: 30s, alertname: EcoFlowACBriefInterruption, exp_alerts: []}
+
+  - name: SOC 門檻互斥，零有效，資料失效或抓取失敗時不沿用讀數
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1 1 1 1 1 1 1 0'
+      - series: 'ecoflow_metric_available{job="ecoflow",instance="home-ups",sn="a",device="ups",metric="battery_soc_percent"}'
+        values: '1 1 1 1 1 1 0 1'
+      - series: 'ecoflow_battery_soc_percent{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '30 29 10 9 0 30 5 5'
+    alert_rule_test:
+      - {eval_time: 0s, alertname: EcoFlowBatteryLow, exp_alerts: []}
+      - eval_time: 15s
+        alertname: EcoFlowBatteryLow
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: warning}
+            exp_annotations:
+              summary: 'home-ups 的電量低於 30%'
+              description: '剩餘電量 29.0%。請檢查充電狀態與負載。'
+      - eval_time: 30s
+        alertname: EcoFlowBatteryLow
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: warning}
+            exp_annotations:
+              summary: 'home-ups 的電量低於 30%'
+              description: '剩餘電量 10.0%。請檢查充電狀態與負載。'
+      - {eval_time: 30s, alertname: EcoFlowBatteryCritical, exp_alerts: []}
+      - {eval_time: 45s, alertname: EcoFlowBatteryLow, exp_alerts: []}
+      - eval_time: 45s
+        alertname: EcoFlowBatteryCritical
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的電量低於 10%'
+              description: '剩餘電量 9.0%。請立即確認備援供電與關機安排。'
+      - eval_time: 1m
+        alertname: EcoFlowBatteryCritical
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的電量低於 10%'
+              description: '剩餘電量 0.0%。請立即確認備援供電與關機安排。'
+      - {eval_time: 1m15s, alertname: EcoFlowBatteryCritical, exp_alerts: []}
+      - {eval_time: 1m15s, alertname: EcoFlowBatteryLow, exp_alerts: []}
+      - {eval_time: 1m30s, alertname: EcoFlowBatteryCritical, exp_alerts: []}
+      - {eval_time: 1m45s, alertname: EcoFlowBatteryCritical, exp_alerts: []}
+
+  - name: MQTT 中斷、連回但尚未訂閱、訂閱恢復
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1+0x10'
+      - series: 'ecoflow_mqtt_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0+0x5 1+0x3'
+      - series: 'ecoflow_mqtt_subscribed{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0+0x8 1'
+      - series: 'probe_success{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0+0x8 1'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: EcoFlowMQTTUnavailable, exp_alerts: []}
+      - eval_time: 1m15s
+        alertname: EcoFlowMQTTUnavailable
+        exp_alerts: &mqtt
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的 MQTT 連線或訂閱中斷'
+              description: '已持續 1 分鐘。請檢查雲端登入、網路和訂閱狀態。'
+      - {eval_time: 2m15s, alertname: EcoFlowMQTTUnavailable, exp_alerts: *mqtt}
+      - {eval_time: 2m15s, alertname: EcoFlowTelemetryUnavailable, exp_alerts: []}
+      - {eval_time: 2m15s, alertname: EcoFlowACDisconnected, exp_alerts: []}
+      - {eval_time: 2m30s, alertname: EcoFlowMQTTUnavailable, exp_alerts: []}
+
+  - name: 關鍵資料過期或整條探測序列缺失，別台正常不能遮蔽
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1+0x10'
+      - series: 'up{job="ecoflow",instance="other-ups",sn="b"}'
+        values: '1+0x10'
+      - series: 'probe_success{job="ecoflow",instance="other-ups",sn="b",device="other"}'
+        values: '1+0x10'
+      - series: 'ecoflow_mqtt_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1+0x10'
+      - series: 'ecoflow_mqtt_subscribed{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1+0x10'
+      - series: 'probe_success{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0+0x7 stale 1'
+      - series: 'ecoflow_metric_available{job="ecoflow",instance="home-ups",sn="a",device="ups",metric="ac_connected"}'
+        values: '1 0+0x8 1'
+      - series: 'ecoflow_ac_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '0 _ _ _ _ _ _ _ _ _ 1'
+    alert_rule_test:
+      - {eval_time: 15s, alertname: EcoFlowACDisconnected, exp_alerts: []}
+      - {eval_time: 2m, alertname: EcoFlowTelemetryUnavailable, exp_alerts: []}
+      - eval_time: 2m15s
+        alertname: EcoFlowTelemetryUnavailable
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: warning}
+            exp_annotations:
+              summary: 'home-ups 的關鍵資料缺失或已過期'
+              description: '已持續 2 分鐘。請檢查電量與 AC 旗標的可用性和接收時間。'
+      - {eval_time: 2m30s, alertname: EcoFlowTelemetryUnavailable, exp_alerts: []}
+
+  - name: 抓取明確失敗後恢復，不誤報目標消失或失聯
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '1 0+0x8 1'
+      - series: 'ecoflow_mqtt_connected{job="ecoflow",instance="home-ups",sn="a",device="ups"}'
+        values: '1 0+0x8 1'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: EcoFlowScrapeFailed, exp_alerts: []}
+      - eval_time: 1m15s
+        alertname: EcoFlowScrapeFailed
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的抓取失敗'
+              description: '已持續 1 分鐘。請檢查 exporter、網路、TLS 和認證設定。'
+      - {eval_time: 2m15s, alertname: EcoFlowTargetMissing, exp_alerts: []}
+      - {eval_time: 2m15s, alertname: EcoFlowMQTTUnavailable, exp_alerts: []}
+      - {eval_time: 2m15s, alertname: EcoFlowTelemetryUnavailable, exp_alerts: []}
+      - {eval_time: 2m30s, alertname: EcoFlowScrapeFailed, exp_alerts: []}
+
+  - name: 同一 job 內只有一台消失，重新出現即恢復
+    interval: 15s
+    input_series:
+      - series: 'up{job="ecoflow",instance="home-ups",sn="a"}'
+        values: '0 _ _ _ _ _ _ _ _ _ 1'
+      - series: 'up{job="ecoflow",instance="other-ups",sn="b"}'
+        values: '1+0x10'
+      - series: 'probe_success{job="ecoflow",instance="other-ups",sn="b",device="other"}'
+        values: '1+0x10'
+    alert_rule_test:
+      - {eval_time: 1m30s, alertname: EcoFlowTargetMissing, exp_alerts: []}
+      - eval_time: 2m15s
+        alertname: EcoFlowTargetMissing
+        exp_alerts:
+          - exp_labels: {job: ecoflow, instance: home-ups, severity: critical}
+            exp_annotations:
+              summary: 'home-ups 的抓取目標消失'
+              description: '沒有收到 up 樣本。請檢查目標清單、採集程序與資料寫入。'
+      - {eval_time: 2m15s, alertname: EcoFlowScrapeFailed, exp_alerts: []}
+      - {eval_time: 2m30s, alertname: EcoFlowTargetMissing, exp_alerts: []}

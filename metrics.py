@@ -150,6 +150,19 @@ class _EcoFlowCollector:
         yield _gauge("ecoflow_telemetry_available", "Whether at least one supported device metric is fresh and available.",
                      labels, int(any_available))
 
+        # These describe past observations, independent of current telemetry availability.
+        for key, name, help_text in (
+            ("ac_last_outage", "ecoflow_ac_last_outage_timestamp_seconds",
+             "Unix receipt time of the last observed AC disconnection."),
+            ("ac_last_restore", "ecoflow_ac_last_restore_timestamp_seconds",
+             "Unix receipt time of the last observed AC reconnection."),
+            ("ac_last_duration", "ecoflow_ac_last_outage_duration_seconds",
+             "Elapsed seconds of the latest AC interruption, only when both edges were observed continuously."),
+        ):
+            recorded = _number(snapshot.get(key))
+            if recorded is not None and recorded >= 0:
+                yield _gauge(name, help_text, labels, recorded)
+
         last_live = _number(snapshot.get("last_live_timestamp"))
         if last_live is not None and 0 <= last_live <= now + 5:
             yield _gauge("ecoflow_last_live_received_timestamp_seconds", "Unix time of the last decoded non-cached device message.",
@@ -168,6 +181,8 @@ class _EcoFlowCollector:
         if not isinstance(counters, dict):
             counters = {}
         definitions = (
+            ("ecoflow_ac_outages", "Observed AC connected-to-disconnected transitions in this session.", "ac_outages"),
+            ("ecoflow_ac_restores", "Observed AC disconnected-to-connected transitions in this session.", "ac_restores"),
             ("ecoflow_mqtt_messages", "MQTT messages received for the configured device.", "messages"),
             ("ecoflow_live_messages", "Decoded non-cached messages containing device fields.", "decoded_live"),
             ("ecoflow_cached_messages", "Cached or reply messages received for the configured device.", "cached"),

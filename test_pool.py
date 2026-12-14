@@ -1,8 +1,8 @@
 """Offline regression tests for capacity, cleanup and concurrent shutdown."""
+import base64
 import http.client
 import threading
 import unittest
-import urllib.parse
 from unittest.mock import Mock, patch
 
 from exporter import (
@@ -59,22 +59,23 @@ class PoolTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-        def fetch(path):
+        def fetch(path, headers=None):
             client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
             try:
-                client.request("GET", path)
+                client.request("GET", path, headers=headers or {})
                 response = client.getresponse()
                 return response.status, response.read()
             finally:
                 client.close()
 
         config = target(3)
-        path = "/probe?" + urllib.parse.urlencode({"sn": config.sn, "account": config.account,
-                                                   "password": config.password})
-        self.assertEqual(fetch(path), (503, b"session pool full\n"))
+        credentials = f"{config.account}:{config.password}".encode()
+        path = f"/probe?sn={config.sn}"
+        headers = {"Authorization": "Basic " + base64.b64encode(credentials).decode("ascii")}
+        self.assertEqual(fetch(path, headers), (503, b"session pool full\n"))
         self.assertIn(b"ecoflow_exporter_sessions_rejected_total 1\n", fetch("/metrics")[1])
         pool.stop()
-        self.assertEqual(fetch(path), (503, b"exporter stopping\n"))
+        self.assertEqual(fetch(path, headers), (503, b"exporter stopping\n"))
         self.assertEqual(pool.rejected_total, 1)
         self.assertFalse(pool.sessions)
 

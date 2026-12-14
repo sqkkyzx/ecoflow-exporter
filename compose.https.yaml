@@ -1,0 +1,5 @@
+# 相容原有部署命令。新部署可直接在基礎 Compose 設定 EXPORTER_TLS_ENABLED=true。
+services:
+  ecoflow-exporter:
+    environment:
+      EXPORTER_TLS_ENABLED: "${EXPORTER_TLS_ENABLED-true}"

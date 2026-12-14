@@ -9,6 +9,7 @@
 | HTTP、雲端登入、MQTT、會話生命週期 | [exporter.py](exporter.py) 的 `ServerConfig`、`CloudAPI`、`Collector`、`SessionPool`、`http_server` | [test_exporter.py](test_exporter.py)、[test_pool.py](test_pool.py)、[test_live_smoke.py](test_live_smoke.py) |
 | 協議解碼、唯讀請求 | [protocol.py](protocol.py)、[schema](vendor/ef_river3.proto) | [test_protocol.py](test_protocol.py) 的合成 Protobuf，覆蓋缺欄位、明確的 0 和巢狀欄位 |
 | 新鮮度、補讀、Prometheus 輸出 | [recovery.py](recovery.py)、[metrics.py](metrics.py) | [test_metrics.py](test_metrics.py) 與會話測試 |
+| AC 事件、告警與儀表板 | [exporter.py](exporter.py) 的 `_ACEvents`、[metrics.py](metrics.py)、[examples](examples/) | [事件回放](test_ac_events.py)、[規則測試](examples/vmalert.test.yml) |
 | Mac 探測、摘要、鑰匙圈 | [probe](probe/ecoflow-wifi-cloud-probe/README.md) | 該目錄的 `test_*.py` |
 | 部署、抓取、發布 | [Compose](compose.yaml)、[vmagent](vmagent.yml)、[Dockerfile](Dockerfile)、[Actions](.github/workflows/publish-container.yml) | 配置解析、容器啟動、HTTP 和標籤檢查 |
 
@@ -18,14 +19,17 @@
 - 等 MQTT 訂閱成功，再根據缺值或過期狀態補讀。正常推送期間不固定輪詢。每次嘗試都遵守冷卻時間，包括本地發送失敗。
 - 只用有效的非快取 property 更新欄位。retained、`get_reply` 和雲端快照不能刷新即時讀數。分別計算欄位年齡，斷線清除舊會話的即時值。記錄的是本地接收時間。
 - 有效的 0% 和 AC 旗標 0 必須保留。未知、過期或斷線時省略物理數值，透過可用性指標表達缺值。AC 狀態只看原生旗標，不能用 0 W、0 V 或 MQTT 失聯推導停電。
+- AC 變化在接收時記錄。收到第一個有效值時只建立基準。中斷後不可跨越失聯或過期區間配對。設備會話內 MQTT 重連保留歷史，回收或程序重啟才重新累計。範例規則和儀表板獨立於 exporter，不自動部署。
 - 正式入口是 `SessionPool`。設備指標在 `/probe`，池統計在 `/metrics`。維持相同目標併發抓取只建立一條會話。變更名稱、單位、標籤或查詢參數時，同步更新範例、遷移說明與測試。
 - 兩個入口共用 [補讀與有效性判斷](recovery.py)。這個模組只用標準庫，Mac 工具無須安裝 Prometheus 套件。兩份協議解碼器仍須同步修改和測試。更新第三方 schema 時保留 [NOTICE](NOTICE) 與 [授權](vendor/LICENSE)，勿直接手改生成的 `*_pb2.py`。
 
 ## 本機資料與憑據
 
+- vmagent／Prometheus 透過 Basic Auth 傳入帳號和密碼，支援明文與憑據檔。Exporter 不持久化帳密。`sn` 是普通目標標籤，採集端複製到 `__param_sn` 並保留原標籤。Exporter 不重複輸出 `sn`。HTTP、HTTPS 由使用者選擇，不做來源 IP 或網段推斷。修改時驗證 [傳輸測試](test_transport.py)、基礎 Compose 與 [HTTPS 覆蓋檔](compose.https.yaml)，確認帳密不出現在抓取 URL 或最終標籤。
+- [自簽工具](scripts/generate_tls.py) 在部署前執行，私鑰保留在 exporter 主機。測試產證時用臨時目錄，避免碰觸部署用的 `secrets/`。校驗 SAN 和憑證信任，確認錯誤名稱和未受信任的憑證均無法抓取。
 - 臨時腳本、草稿、調查筆記、虛擬環境、樣本、測試輸出和交付包放在根目錄 `.agents/`。按用途放入 `notes/`、`work/`、`probe/results/`、`validation/` 或 `artifacts/`。不要強制加入 Git，也不要放進 Docker build context、CI artifact 或發布包。
 - 本機持久設定 `config/profile.json` 只存手機號、SN、區域和格式版本，權限為 `0600`。Mac App 密碼由鑰匙圈管理。保留已有設定和實測記錄，日常測試使用合成資料與 mock。
-- 禁止把真實帳密、完整 SN、Token、私鑰、MQTT 憑據或帶參數的抓取 URL 寫進倉庫、日誌、測試樣本、錯誤訊息和對外報告。已追蹤的 `vmagent.yml`、`.env.example` 只用佔位符。回報排查結果時遮蔽敏感值。
+- 禁止把真實帳密、完整 SN、Token、私鑰、MQTT 憑據或帶參數的抓取 URL 寫進倉庫、日誌、測試樣本、錯誤訊息和對外報告。已追蹤的 `vmagent.yml`、`.env.example` 只用佔位符或憑據檔路徑。回報排查結果時遮蔽敏感值。
 - 新增執行時模組時，同步維護 `.dockerignore` 白名單與 Dockerfile 的 `COPY` 清單。不要用 `COPY . .` 取代明確清單。
 
 ## 驗證

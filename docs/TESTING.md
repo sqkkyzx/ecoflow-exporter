@@ -24,13 +24,41 @@ python -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py' -v
 |---|---|
 | [test_protocol.py](../test_protocol.py) | CMS 巢狀電量、明確的零、混合封包衝突、缺值不刷新 |
 | [test_exporter.py](../test_exporter.py) | 設定與遮蔽、TLS 與授權錯誤、HTTP、重連、補讀、120 秒邊界與單次快照 |
+| [test_ac_events.py](../test_ac_events.py) | 7 秒中斷、去重、首次讀數、快取、過期、斷線、時鐘回撥、跨設備隔離與 TTL 回收 |
 | [test_metrics.py](../test_metrics.py) | 有效來源、可用性、數值省略、單位和標籤 |
 | [test_pool.py](../test_pool.py) | 滿載保護、503、回收、建立失敗回滾、併發停止與共用期限 |
+| [test_transport.py](../test_transport.py) | HTTP 來源地址無關、自簽憑證產生與禁止覆寫、DNS／IP SAN、信任驗證、健康檢查、異常遮蔽 |
 | [test_live_smoke.py](../test_live_smoke.py) | 合成 HTTP 回應、根證書、洩漏攔截、過期補讀與恢復驗收 |
 
 ```sh
 python -B -m unittest discover -s . -p 'test_*.py' -v
 ```
+
+## AC 事件與可選範例
+
+[回放測試](../test_ac_events.py) 在 0 秒與 15 秒抓取，分別於 3 秒和 10 秒送入斷開與恢復。即使兩次 AC 讀數都為 1，兩個計數器各應新增 1，最近中斷時長為 7 秒。再以 [規則測試](../examples/vmalert.test.yml) 驗證觸發與解除。請在 `examples/` 內執行 `promtool check rules vmalert.yml` 和 `promtool test rules vmalert.test.yml`。其他驗證見 [告警說明](../examples/ALERTS.md) 和 [儀表板說明](../examples/GRAFANA.md)。
+
+## Basic Auth 與傳輸驗證
+
+使用合成設備。`test_transport.py` 會在臨時目錄執行[自簽工具](../scripts/generate_tls.py)，未安裝 `openssl` 時會跳過相關測試。兩種 Compose 設定都要檢查。
+
+```sh
+docker compose config --quiet
+EXPORTER_TLS_ENABLED=true docker compose config --quiet
+docker compose -f compose.yaml -f compose.https.yaml config --quiet
+promtool check config --syntax-only vmagent.yml
+```
+
+在 Linux Docker 主機上，從專案根目錄執行以下本機映像檢查。將架構換成實際平台。腳本會在臨時目錄產生自簽憑證並測試 HTTP、HTTPS、唯讀掛載、健康檢查與正常停止，全程無須設備帳密。
+
+```sh
+docker build -t ecoflow-exporter:local .
+bash .github/scripts/smoke-container.sh ecoflow-exporter:local linux/arm64
+```
+
+依 [HTTPS 直連步驟](../README.md) 在臨時目錄執行 `--generate-tls`。同一對檔案下切換 `EXPORTER_TLS_ENABLED`，確認服務與健康檢查同時切換。開啟 TLS 時缺少私鑰必須停止啟動。以合成資料分開驗證採集端原生支援的三種連線方式。嚴格驗證時，錯誤名稱和另一張同名自簽憑證都應在握手階段失敗。確認健康檢查拒絕缺少 SAN 的憑證。
+
+以真實採集程式做離線整合時，只在回環網路執行。替換樣例中的目標地址，分別測試 YAML 明文與檔案兩種認證資料來源，停用對外寫入，將 MQTT 端替換為合成 collector。同一 job 配置兩台設備，檢查 `/api/v1/targets` 的抓取狀態、URL 和最終樣本。確認每台設備的 `sn`、別名與讀數一致，沒有 `exported_sn`，URL、樣本和日誌不含帳密或完整 Basic 編碼。另檢查配置頁是否顯示使用者名稱，確認明文密碼有遮蔽，並測試不匹配的憑證會被拒絕。實際代理、VPN 通道及來源存取規則需要在各自部署環境驗證。
 
 ## 真實設備端到端測試
 
@@ -41,7 +69,7 @@ python -B validation/live_smoke.py
 python -B validation/live_smoke.py --check-recovery
 ```
 
-兩個命令是獨立測試，各建立一個短期會話。用本機鑰匙圈密碼和設定建立回環 HTTP 請求，從每次 `/probe` 回應驗證 `probe_success`、SOC、AC、欄位年齡、可用性和計數，不額外呼叫會話池。寫檔前檢查有無帳密或完整 SN。摘要和最後一次抓取的指標保留在 `.agents/validation/` 下。
+兩個命令是獨立測試，各建立一個短期會話。將帳號和本機鑰匙圈密碼放入回環 HTTP 的 Basic 標頭，URL 帶 SN 和別名並停用重定向。從每次 `/probe` 回應驗證 `probe_success`、SOC、AC、欄位年齡、可用性和計數，不額外呼叫會話池。此腳本直接抓取 exporter，未經採集端附加 `sn` 標籤。寫檔前檢查有無帳密或完整 SN。摘要和最後一次抓取的指標保留在 `.agents/validation/` 下。
 
 - 一般測試每 10 秒抓取本機 HTTP 一次，約 150 秒。結束時要求已登入、取得即時資料、電量與 AC 旗標有效且只登入一次。輸出至 `live/`。
 - `--check-recovery` 每秒抓取本機 HTTP，最多 6 分鐘，雲端仍僅按需補讀。先觀察到就緒，再觀察到核心欄位超過 120 秒、過期補讀計數增加且未全部入隊失敗、重新就緒，才記錄 `recovery_observed=true` 並結束。輸出至 `recovery/`。若設備持續上報而未過期，這項測試沒有足夠證據，會以非零碼結束。觀測到恢復不能單獨證明是 GET 引起。

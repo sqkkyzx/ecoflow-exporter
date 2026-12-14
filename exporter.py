@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import binascii
 from dataclasses import dataclass, field
 import hashlib
 import hmac
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -16,6 +18,7 @@ import re
 import signal
 import socket
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -26,9 +29,9 @@ import paho.mqtt.client as mqtt
 
 from metrics import render_metrics, snapshot_ready
 from protocol import app_client_id, decode_message, read_request
-from recovery import ReadRecovery
+from recovery import AC_FLAG_KEYS, ReadRecovery, valid_flag
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 LOG = logging.getLogger("ecoflow_exporter")
 API_HOSTS = {"api-cn.ecoflow.com", "api.ecoflow.com", "api-e.ecoflow.com"}
 _SESSION_HASH_KEY = os.urandom(32)
@@ -36,6 +39,10 @@ _SESSION_HASH_KEY = os.urandom(32)
 
 class ConfigError(ValueError):
     pass
+
+
+class BasicAuthError(ValueError):
+    """Missing or malformed Authorization. Never include request data."""
 
 
 def env_secret(name: str, env: dict) -> str:
@@ -54,6 +61,15 @@ def env_secret(name: str, env: dict) -> str:
     if direct is None or direct == "":
         raise ConfigError(f"缺少 {name} 或 {name}_FILE。")
     return direct
+
+
+def env_bool(name: str, default: bool, env: dict) -> bool:
+    if name not in env:
+        return default
+    value = env[name].lower()
+    if value not in {"true", "false", "1", "0"}:
+        raise ConfigError(f"{name} 必須是 true／false 或 1／0。")
+    return value in {"true", "1"}
 
 
 def env_int(name: str, default: int, low: int, high: int, env: dict) -> int:
@@ -160,10 +176,24 @@ class ServerConfig:
     session_ttl_seconds: int = 300
     max_sessions: int = 16
     log_level: str = "INFO"
+    allow_legacy_query: bool = False
+    tls_cert_file: str = ""
+    tls_key_file: str = ""
 
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
+        legacy = env_bool("EXPORTER_ALLOW_LEGACY_QUERY", False, env)
+        cert = env.get("EXPORTER_TLS_CERT_FILE", "")
+        key = env.get("EXPORTER_TLS_KEY_FILE", "")
+        # Keep existing deployments that set both paths without an explicit switch.
+        enabled = env_bool("EXPORTER_TLS_ENABLED", bool(cert or key), env)
+        if not enabled:
+            cert = key = ""
+        elif not cert and not key:
+            cert, key = "/run/exporter-tls/tls.crt", "/run/exporter-tls/tls.key"
+        elif not cert or not key:
+            raise ConfigError("EXPORTER_TLS_CERT_FILE 和 EXPORTER_TLS_KEY_FILE 必須一起設定。")
         host = env.get("ECOFLOW_API_HOST", "api-cn.ecoflow.com").strip().lower()
         if host not in API_HOSTS:
             raise ConfigError("ECOFLOW_API_HOST 不在支援的 EcoFlow API 主機清單。")
@@ -180,6 +210,7 @@ class ServerConfig:
             env_int("ECOFLOW_AUTH_RETRY_SECONDS", 300, 30, 86400, env),
             env_int("ECOFLOW_SESSION_TTL_SECONDS", 300, 30, 86400, env),
             env_int("ECOFLOW_MAX_SESSIONS", 16, 1, 1024, env), level,
+            allow_legacy_query=legacy, tls_cert_file=cert, tls_key_file=key,
         )
         if result.reconnect_min_seconds > result.reconnect_max_seconds:
             raise ConfigError("重連最短等待時間不可大於最長等待時間。")
@@ -287,6 +318,52 @@ class CloudAPI:
         return host, port, username, password
 
 
+@dataclass
+class _ACEvents:
+    """A single collector's observed AC transitions. Access under the collector lock."""
+
+    outages: int = 0
+    restores: int = 0
+    last_outage: float | None = None
+    last_restore: float | None = None
+    last_duration: float | None = None
+    _previous: tuple[float, float, float] | None = None
+    _started: float | None = None
+
+    def break_continuity(self):
+        # Preserve completed history, but never pair readings across a blind interval.
+        self._previous = None
+        self._started = None
+
+    def observe(self, raw, now: float, tick: float, stale: float):
+        flag = valid_flag(raw)
+        if flag is None:
+            self.break_continuity()
+            return
+
+        previous = self._previous
+        self._previous = (flag, now, tick)
+        if previous is None:
+            return
+        before, received_at, previous_tick = previous
+        if not (0 <= now - received_at <= stale and 0 <= tick - previous_tick <= stale):
+            self._started = None
+            return
+        if flag == before:
+            return
+
+        if flag == 0:
+            self.outages += 1
+            self.last_outage = now
+            self._started = tick
+            self.last_duration = None
+        else:
+            self.restores += 1
+            self.last_restore = now
+            self.last_duration = None if self._started is None else tick - self._started
+            self._started = None
+
+
 class Collector:
     def __init__(self, config: Config, *, api=None, clock=time.time, monotonic=time.monotonic,
                  mqtt_factory=mqtt.Client):
@@ -295,6 +372,7 @@ class Collector:
         self.lock, self.stop_event = threading.RLock(), threading.Event()
         self.connected = self.subscribed = self.login_ok = False
         self.values = {}
+        self.ac_events = _ACEvents()
         self.last_live_timestamp = self.last_read_timestamp = self.last_read_reason = None
         self.counters = {key: 0 for key in (
             "messages", "decoded_live", "cached", "decode_errors", "reads_no_data",
@@ -310,7 +388,12 @@ class Collector:
                     "last_live_timestamp": self.last_live_timestamp, "now": self.clock(),
                     "stale_seconds": self.config.stale_seconds,
                     "values": {key: dict(value) for key, value in self.values.items()},
-                    "counters": dict(self.counters), "last_read_timestamp": self.last_read_timestamp,
+                    "counters": {**self.counters, "ac_outages": self.ac_events.outages,
+                                 "ac_restores": self.ac_events.restores},
+                    "ac_last_outage": self.ac_events.last_outage,
+                    "ac_last_restore": self.ac_events.last_restore,
+                    "ac_last_duration": self.ac_events.last_duration,
+                    "last_read_timestamp": self.last_read_timestamp,
                     "last_read_reason": self.last_read_reason}
 
     def ready(self):
@@ -333,8 +416,12 @@ class Collector:
                 self.counters["cached"] += 1
             return
         if values:
-            now = self.clock()
             with self.lock:
+                now = self.clock()
+                if not (self.connected and self.subscribed):
+                    self.ac_events.break_continuity()
+                elif AC_FLAG_KEYS[0] in values:
+                    self.ac_events.observe(values[AC_FLAG_KEYS[0]], now, self.monotonic(), self.config.stale_seconds)
                 self.last_live_timestamp = now
                 self.counters["decoded_live"] += 1
                 self.values.update({key: {"value": value, "timestamp": now} for key, value in values.items()})
@@ -366,6 +453,7 @@ class Collector:
             # Values from an old MQTT session must never become current merely
             # because a reconnect succeeds. Keep the historical receive gauge.
             self.values.clear()
+            self.ac_events.break_continuity()
 
     def _session(self, uid, certification):
         host, port, username, password = certification
@@ -668,8 +756,8 @@ class SessionPool:
             LOG.warning("Shutdown deadline reached with %d workers still stopping", remaining)
 
 
-def _query_params(path: str) -> dict:
-    parsed = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query, keep_blank_values=True)
+def _query_params(query: str) -> dict:
+    parsed = urllib.parse.parse_qs(query, keep_blank_values=True)
     allowed = {"account", "password", "sn", "api_host", "device_name"}
     if not set(parsed) <= allowed:
         raise ConfigError("/probe 包含未知參數。")
@@ -681,20 +769,116 @@ def _query_params(path: str) -> dict:
     return result
 
 
+def _basic_credentials(headers: list[str]) -> dict:
+    if len(headers) != 1 or len(headers[0]) > 8192:
+        raise BasicAuthError
+    scheme, _, token = headers[0].partition(" ")
+    if scheme.lower() != "basic":
+        raise BasicAuthError
+    try:
+        decoded = base64.b64decode(token.lstrip(" ").encode("ascii"), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeError):
+        raise BasicAuthError from None
+    # RFC 7617 reserves the first colon. All subsequent colons belong to the password.
+    account, _, password = decoded.partition(":")
+    if not account or "|" in account or not password or re.search(r"[\x00-\x1f\x7f]", decoded):
+        raise BasicAuthError
+    return {"account": account, "password": password}
+
+
+def _probe_config(query: str, authorization: list[str], settings: ServerConfig) -> Config:
+    params = _query_params(query)
+    if {"account", "password"}.intersection(params):
+        if authorization or not settings.allow_legacy_query:
+            raise ConfigError("拒絕在 URL 中傳入設備憑據或混用認證方式。")
+    else:
+        params.update(_basic_credentials(authorization))
+    config = Config.from_probe(params, settings)
+    if "device_name" in params:
+        alias = "".join(config.device_name.casefold().split())
+        if config.sn.casefold() in alias or config.account.casefold() in alias or config.password in config.device_name:
+            raise ConfigError("請使用不含設備憑據的別名。")
+    return config
+
+
+def _server_tls(settings: ServerConfig) -> ssl.SSLContext | None:
+    if not settings.tls_cert_file and not settings.tls_key_file:
+        return None
+    if not settings.tls_cert_file or not settings.tls_key_file:
+        raise ConfigError("TLS 憑證與私鑰必須一起設定。")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    try:
+        context.load_cert_chain(settings.tls_cert_file, settings.tls_key_file, password=b"")
+    except (OSError, ValueError):
+        raise ConfigError("無法載入 TLS 憑證與私鑰，請檢查格式、匹配及讀取權限。") from None
+    return context
+
+
+def healthcheck(settings: ServerConfig) -> int:
+    """Probe the local listener, verifying its certificate even for a private CA."""
+    with socket.create_connection(("127.0.0.1", settings.port), timeout=2) as sock:
+        if settings.tls_cert_file:
+            context = ssl.create_default_context(cafile=settings.tls_cert_file)
+            context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+            # Match the collectors' SAN check. A legacy Common Name alone cannot identify the server.
+            context.hostname_checks_common_name = False
+            name = os.environ.get("EXPORTER_TLS_SERVER_NAME", "ecoflow-exporter")
+            connection = context.wrap_socket(sock, server_hostname=name)
+        else:
+            connection = sock
+        with connection:
+            connection.sendall(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            with http.client.HTTPResponse(connection) as response:
+                response.begin()
+                return 0 if response.status == 200 and response.read(16) == b"ok\n" else 1
+
+
+class _ExporterServer(ThreadingHTTPServer):
+    """Keep TLS handshakes in worker threads so one slow peer cannot block accept()."""
+
+    def __init__(self, address, handler, tls):
+        self.tls = tls
+        super().__init__(address, handler)
+
+    def finish_request(self, request, client_address):
+        request.settimeout(10)
+        if self.tls is None:
+            return super().finish_request(request, client_address)
+        try:
+            connection = self.tls.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        with connection:
+            super().finish_request(connection, client_address)
+
+    def handle_error(self, request, client_address):
+        # The standard traceback may include raw user input or headers.
+        LOG.warning("HTTP connection closed while processing request")
+
+
 def http_server(collector_or_pool, host: str, port: int):
     pool = collector_or_pool if isinstance(collector_or_pool, SessionPool) else None
     collector = collector_or_pool if pool is None else None
 
     class Handler(BaseHTTPRequestHandler):
+        def send_error(self, code, message=None, explain=None):
+            # BaseHTTPRequestHandler may otherwise reflect raw request data.
+            self.close_connection = True
+            self.reply(code, b"invalid HTTP request\n")
+
         def do_GET(self):
             if len(self.path) > 8192:
                 self.reply(414, b"request URI too long\n")
                 return
-            path = urllib.parse.urlsplit(self.path).path
+            path, _, query = self.path.partition("?")
             if path == "/probe" and pool is not None:
                 try:
-                    config = Config.from_probe(_query_params(self.path), pool.settings)
+                    config = _probe_config(query, self.headers.get_all("Authorization", []), pool.settings)
                     body = render_metrics(pool.snapshot(config))
+                except BasicAuthError:
+                    self.reply(401, b"Basic authentication required\n")
+                    return
                 except ConfigError:
                     self.reply(400, b"invalid probe configuration\n")
                     return
@@ -733,6 +917,8 @@ def http_server(collector_or_pool, host: str, port: int):
 
         def reply(self, status, body, content_type="text/plain; charset=utf-8"):
             self.send_response(status)
+            if status == 401:
+                self.send_header("WWW-Authenticate", 'Basic realm="EcoFlow", charset="UTF-8"')
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -742,14 +928,24 @@ def http_server(collector_or_pool, host: str, port: int):
         def log_message(self, format, *args):
             pass  # Never log arbitrary URLs, headers, or request parameters.
 
-    server = ThreadingHTTPServer((host, port), Handler)
-    server.daemon_threads = True
-    return server
+    tls = _server_tls(pool.settings) if pool is not None else None
+    return _ExporterServer((host, port), Handler, tls)
 
 
 def main():
+    if sys.argv[1:2] == ["--generate-tls"]:
+        from scripts.generate_tls import main as generate_tls
+        return generate_tls(sys.argv[2:], container=True)
+    if sys.argv[1:] not in ([], ["--healthcheck"]):
+        print("Usage: exporter.py [--healthcheck | --generate-tls [--help]]", file=sys.stderr)
+        return 2
     try:
         settings = ServerConfig.from_env()
+        if sys.argv[1:] == ["--healthcheck"]:
+            try:
+                return healthcheck(settings)
+            except (OSError, ValueError, http.client.HTTPException):
+                return 1
     except ConfigError as exc:
         print(f"Configuration error: {exc}", flush=True)
         return 2
@@ -757,6 +953,9 @@ def main():
     pool = SessionPool(settings)
     try:
         server = http_server(pool, settings.listen, settings.port)
+    except ConfigError as exc:
+        LOG.error("Configuration error: %s", exc)
+        return 2
     except OSError:
         LOG.error("Cannot bind exporter HTTP port")
         return 2
@@ -765,7 +964,12 @@ def main():
     pool.start()
     http_thread = threading.Thread(target=server.serve_forever, name="metrics-http", daemon=True)
     http_thread.start()
-    LOG.info("EcoFlow exporter %s listening on port %d", VERSION, settings.port)
+    LOG.info("EcoFlow exporter %s listening on port %d (%s)", VERSION, settings.port,
+             "HTTPS" if server.tls else "HTTP")
+    if not server.tls:
+        LOG.warning("HTTP Basic credentials are unencrypted by HTTP. Verify the network or tunnel is trusted.")
+    if settings.allow_legacy_query:
+        LOG.warning("Legacy query credentials enabled. Migrate to Basic Auth and disable this option.")
     try:
         while not pool.stop_event.wait(1):
             pass

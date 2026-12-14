@@ -10,78 +10,120 @@ RIVER 3 UPS → EcoFlow 雲端 MQTT → exporter :9098/probe ← vmagent → Vic
                                                          vmalert / Grafana
 ```
 
-**v0.1.1** 已支援 CMS 心跳中的巢狀電量。沒有有效 SOC 或 AC 旗標時會按需補讀，每次抓取以同一份快照計算 `probe_success` 和各項讀數。
+**v0.2.0 可以保留兩次抓取之間觀測到的 AC 中斷。** 即使每 15 秒抓取一次，前後都顯示已接入，只要期間收到連續有效的 `1 → 0 → 1`，下次抓取就能看見斷開與恢復各一次，以及最近中斷時長。可選用 [8 條告警規則](examples/ALERTS.md) 和 [Grafana 儀表板](examples/GRAFANA.md)。
 
-**目前的限制**　Exporter 只保留最新狀態。兩次抓取之間發生又恢復的 AC 中斷可能漏報。雲端、網路或設備失聯時要另設資料中斷告警。詳見 [已知問題與待辦](TODO.md)。
+**觀測限制**　記錄的是設備原生 AC 接入旗標。雲端沒送達的變化無法還原，網路或設備失聯時應另看採集告警。尚需在實機上對照旗標和市電，詳見 [驗證記錄](VALIDATION.md)。
 
-## 1. 在可信網路啟動 Docker
+## 1. 選擇 HTTP 或 HTTPS
 
-準備已綁定 Wi-Fi 的設備、中國區 App 手機號、App 密碼和完整 SN。密碼不能用簡訊驗證碼替代。部署主機需要能連到 EcoFlow 的 HTTPS API 與雲端 MQTT broker。
+**v0.2.0 支援 Basic Auth 與原生 HTTPS。** Exporter 從 `Authorization` 請求標頭接收 EcoFlow 帳密，預設拒絕 URL 帳密。v0.1.1 不支援這個格式。以下兩種方式都使用本機原始碼建置的映像，擇一部署即可。
 
-[Compose](compose.yaml) 只啟動 exporter，預設拉取 `ghcr.io/sqkkyzx/ecoflow-exporter:latest`，以非 root 身分執行，支援 Linux amd64 和 arm64。vmagent、儲存和告警服務沿用現有部署。
+[Compose](compose.yaml) 預設使用 HTTP。在 `.env` 設定 `EXPORTER_TLS_ENABLED=false` 可完全關閉 TLS，設為 `true` 則在同一埠啟用 HTTPS。變更後執行 `docker compose up -d` 重建服務。Exporter 不按來源地址或網段選擇協議。**HTTP 不會加密 Basic Auth 帳密。** 使用 VPN 時，請確認整段抓取路徑均受保護。
 
-若要測試本機原始碼，請在專案根目錄執行 `docker build -t ecoflow-exporter:local .`，再執行 `docker run --rm -p 127.0.0.1:9098:9098 --stop-timeout 30 ecoflow-exporter:local`。預設 Compose 的 `latest` 只包含已發布的程式碼。
+### HTTP 部署
 
-> **先限制存取範圍。** 預設 Compose 會將 `9098` 發布到宿主機所有介面。Exporter 沒有內建 HTTP 認證或 TLS。若 vmagent 直接在同一宿主機執行，可在部署副本將 `ports` 的映射改為 `"127.0.0.1:9098:9098"`。若兩個容器共用 Docker 網路，可移除對外埠映射並用服務名稱抓取。跨主機時限制來源，使用受保護的網路或 TLS 反向代理，停用含查詢參數的存取日誌。
-
-在部署目錄執行以下命令。預設值已可啟動，若需要調整，可先從 [.env.example](.env.example) 建立私有的 `.env`。該檔只設定全域參數，不會載入設備帳密或 Mac 鑰匙圈。
+在專案根目錄執行。要自訂埠或綁定位址，可在部署目錄的 `.env` 設定，見 [.env.example](.env.example)。此檔案不需要 EcoFlow 帳密和 SN。
 
 ```sh
+docker build -t ecoflow-exporter:local .
+export EXPORTER_IMAGE=ecoflow-exporter:local
+export EXPORTER_TLS_ENABLED=false
 docker compose config --quiet
-docker compose pull
 docker compose up -d
 docker compose ps
-docker compose logs --tail 30 ecoflow-exporter
+curl -fsS http://127.0.0.1:9098/healthz
 ```
 
-保留預設埠映射時，在宿主機檢查服務。啟動初期尚未收到抓取請求，會話數為 0 是正常現象。
+| vmagent 所在位置 | 宿主機發布埠與抓取地址 |
+|---|---|
+| 宿主機原生進程 | 預設 `EXPORTER_BIND_IP=127.0.0.1`，抓取 `127.0.0.1:9098` |
+| 共用 Docker 網路 | 直接抓取 `ecoflow-exporter:9098`，不需要對外發布埠 |
+| 其他主機、LAN 或 VPN | 設 `EXPORTER_BIND_IP` 為宿主機實際擁有的介面 IP，抓取該 IP 或對應的 DNS 名稱。檢查服務時也使用這個地址 |
+
+`EXPORTER_BIND_IP` 只控制 Docker 在宿主機發布埠的地址，無法限制來源。`0.0.0.0` 會在所有 IPv4 介面發布。請自行設定防火牆、VPN ACL 或代理存取規則。容器內的 `EXPORTER_LISTEN` 和宿主機的埠映射分開設定。
+
+### 直連 HTTPS，可用自簽憑證
+
+Exporter 在 `9098` 直接提供 HTTPS，無須反向代理。`/probe`、`/metrics` 和健康檢查共用此設定。採集端自行決定是否驗證伺服器身分，exporter 不讀取或寫入採集端設定。跳過驗證會失去對伺服器身分的確認。
+
+**用 Docker 一行產生自簽憑證。** 在專案根目錄先執行 `docker build -t ecoflow-exporter:local .`。若已有 PEM 格式的憑證鏈（伺服器憑證在前）和對應的無密碼私鑰，可直接放到下列位置，跳過產生步驟。
 
 ```sh
-curl -fsS http://127.0.0.1:9098/healthz
-curl -fsS http://127.0.0.1:9098/metrics
+docker run --rm --network none --user 0:0 -v "$PWD/secrets/exporter-tls:/run/exporter-tls" ecoflow-exporter:local --generate-tls
 ```
 
-## 2. 讓 vmagent 抓取設備
+[產生工具](scripts/generate_tls.py) 會建立 `secrets/exporter-tls/tls.crt` 和 `tls.key`，印出 SHA-256 指紋及到期日。預設憑證的 SAN 為 `DNS:ecoflow-exporter`，有效期 365 天，私鑰權限為 `0600`。工具拒絕覆寫，容器重啟不會重新產生憑證。初次產生時可用 `--server-name ups.example.internal` 或 `--server-name 192.0.2.10` 指定一個 DNS 名稱或 IP。
 
-第一個參數合法的 `/probe` 請求會開啟背景採集。必填參數為 `account`、`password` 和 `sn`，另可傳 `device_name` 和 `api_host`。目前只傳別名無法登入。
+一次性容器用 root 寫入新掛載的目錄，只把新私鑰的擁有者設為 `10001:10001`，完成後退出。正式服務使用 `10001:10001` 並唯讀掛載該目錄。若自行準備檔案或在宿主機執行 `python3 scripts/generate_tls.py`，請確認此身分可進入目錄並讀取憑證與私鑰，避免向其他使用者開放私鑰。
 
-**請在倉庫外的私有設定檔中填寫資料。** 將下列 job 合併到既有的 `scrape_configs`，保留原來的 remote write 設定。讓執行 vmagent 的帳號能讀取設定，限制其他使用者存取。範例使用共用 Docker 網路中的服務名稱。若改用宿主機 IP 或自訂埠，請同步修改 `targets`。
+**啟動並驗證。** 以下命令使用預設名稱、地址和埠。若更改 SAN，請同步設定 `EXPORTER_TLS_SERVER_NAME` 供容器健康檢查使用。要持久化設定，可將下列兩個 `export` 的值寫進 `.env`。
+
+```sh
+export EXPORTER_IMAGE=ecoflow-exporter:local
+export EXPORTER_TLS_ENABLED=true
+docker compose config --quiet
+docker compose up -d
+curl -fsS --noproxy '*' --cacert secrets/exporter-tls/tls.crt \
+  --resolve ecoflow-exporter:9098:127.0.0.1 https://ecoflow-exporter:9098/healthz
+```
+
+`EXPORTER_TLS_ENABLED=true` 預設讀取 `/run/exporter-tls/tls.crt` 和 `/run/exporter-tls/tls.key`。原生 Python 或 `docker run` 可同時指定 `EXPORTER_TLS_CERT_FILE` 與 `EXPORTER_TLS_KEY_FILE` 改用其他路徑。啟用時缺檔、憑證與私鑰不匹配或無法讀取都會停止啟動。`false` 時忽略憑證路徑。未設開關時，直接提供一對路徑仍會啟用 TLS。[舊版覆蓋檔](compose.https.yaml) 保留相容性，未指定開關時預設啟用 TLS。
+
+**相容性**　已驗證 Prometheus 和 vmagent 的原生 HTTP、HTTPS 嚴格驗證及 HTTPS 跳過驗證模式，見 [驗證記錄](VALIDATION.md)。驗證自簽憑證時只需分發公開憑證 `tls.crt`，私鑰 `tls.key` 僅留在 exporter 主機。
+
+**換證**　到期前以 `--output-dir secrets/exporter-tls-next` 產生新的一對檔案，沿用相同 SAN。先將新舊兩張公開憑證合併到採集端的 `ca_file` 並重新載入，再更換伺服器憑證與私鑰、檢查權限並重建 exporter 容器。確認抓取成功後從採集端移除舊憑證並重新載入。若以單檔綁定掛載，換檔後請確認容器內也已讀到新內容。
+
+## 2. 在 vmagent 或 Prometheus 設定設備
+
+**每個帳號一個 job，同帳號的多台設備共用 Basic Auth。** `username` 只填 EcoFlow 帳號，中國區填手機號。`password` 填 App 密碼，可含冒號，不能用簡訊驗證碼替代。兩者可以直接填在 YAML 中，也可從檔案讀取。每台設備的完整 SN 單獨填在 `labels.sn`，`instance` 填方便辨認的別名。
+
+請將 [vmagent.yml](vmagent.yml) 複製到倉庫外的私有設定目錄後再填入真實值。限制設定檔、備份和採集端管理頁的讀取權限。YAML 建議使用單引號包住兩個值，內容中的單引號寫成連續兩個單引號 `''`。
+
+**可見範圍**　SN 會出現在設定、抓取 URL、目標頁和入庫後的指標標籤，代理的存取日誌也可能記錄它。實測明文設定時，Prometheus 的 `/api/v1/status/config` 和 vmagent 的 `/config` 會顯示帳號並遮蔽密碼。使用憑據檔可讓這兩個頁面隱藏帳號，SN 仍可見。
+
+將下列 job 合併到現有 `scrape_configs`，保留原 remote write 設定。範例使用共用 Docker 網路，跨主機時請按上表替換 `targets`。
 
 ```yaml
 scrape_configs:
   - job_name: ecoflow
+    scheme: http
     metrics_path: /probe
-    scrape_interval: 15s
-    scrape_timeout: 5s
+    follow_redirects: false
+    basic_auth:
+      username: 'YOUR_CN_PHONE_NUMBER'
+      password: 'YOUR_ECOFLOW_APP_PASSWORD'
     static_configs:
       - targets: ['ecoflow-exporter:9098']
         labels:
-          account: 'YOUR_CN_PHONE_NUMBER'
-          password: 'YOUR_ECOFLOW_APP_PASSWORD'
           sn: 'YOUR_DEVICE_SN'
-          device_name: 'home-ups'
-          api_host: 'api-cn.ecoflow.com'
+          instance: home-ups
     relabel_configs:
-      - source_labels: [account]
-        target_label: __param_account
-      - source_labels: [password]
-        target_label: __param_password
       - source_labels: [sn]
         target_label: __param_sn
-      - source_labels: [device_name]
+      - source_labels: [instance]
         target_label: __param_device_name
-      - source_labels: [api_host]
-        target_label: __param_api_host
-      - source_labels: [device_name]
-        target_label: instance
-      - action: labeldrop
-        regex: 'account|password|sn|device_name|api_host'
 ```
 
-- 每台設備各加一個 `static_configs` 項目，指定唯一且不含個資的 `device_name`。同一容器裡的 `localhost` 指向容器自身。
-- 上例以別名作為 `instance`，並刪除原始帳密和 SN 標籤。倉庫的 [vmagent.yml](vmagent.yml) 保留舊版標籤，會將手機號寫入 `account`，將完整 SN 寫入 `instance`。切換前請更新依賴這些標籤的查詢和告警。
-- **兩種配置都會將帳密和 SN 放入 HTTP 查詢字串。** `labeldrop` 只影響最終標籤。保護 vmagent 的設定、目標頁和日誌，不要分享完整抓取 URL。服務端憑據映射仍在 [規劃中](TODO.md)。
-- 讓 vmagent 透過 `-promscrape.config` 載入私有設定並按現有方式重新載入。範例只抓取設備指標。如需觀察池容量，另用獨立 job 抓取同一主機的 `/metrics`，無需帳密。參考 [vmagent 文件](https://docs.victoriametrics.com/victoriametrics/vmagent/)。
+如要改用檔案，只需將上面整個 `basic_auth` 區塊替換為下列內容，其他設定不變。
+
+```yaml
+basic_auth:
+  username_file: /run/secrets/ecoflow/home-ups.username
+  password_file: /run/secrets/ecoflow/home-ups.password
+```
+
+兩個檔案分別存放單行 UTF-8 的帳號和 App 密碼，不加引號。路徑以採集進程可見的位置為準，無須掛載給 exporter。`username` 和 `username_file` 互斥，`password` 和 `password_file` 也互斥。若密碼首尾包含空白，建議用帶引號的明文設定，避免採集端讀檔時裁掉空白。
+
+- 採集端將 `sn` 複製到 `__param_sn`，將 `instance` 複製到 `__param_device_name`。範例請求為 `/probe?device_name=home-ups&sn=YOUR_DEVICE_SN`。Exporter 以 `device` 回傳別名，採集端保留 `sn` 和 `instance` 標籤。直接讀取 `/probe` 的原始回應不含 SN。
+- 同帳號新增設備時，在 `static_configs` 多加一組 `targets` 和 `labels`，分別填入該設備的 `sn` 和 `instance`。不同帳號請分開設定 job。可用 `params.api_host` 覆寫預設中國區主機。
+- Basic Auth 在此用來傳遞設備登入資料。Exporter 不配置設備密碼或帳號清單，運行中會在會話記憶體保留登入所需資料，以便重連。HTTP 200 只代表收到可處理的請求，雲端登入結果請看 `ecoflow_login_success`。這個介面不提供獨立的存取控制，請限制來源，代理勿記錄 `Authorization`。
+- 請使用 `follow_redirects: false`。池統計另用不帶憑據的 job 抓取 `/metrics`。[Prometheus HTTP 配置](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#http_config) · [vmagent 文件](https://docs.victoriametrics.com/victoriametrics/vmagent/)
+
+### 從 v0.1.1 遷移
+
+1. 將 `account` 和 `password` 從設備標籤移到 job 的 `basic_auth`，刪除 `__param_account` 與 `__param_password` 規則。保留 `sn` 到 `__param_sn` 的複製規則，從舊 `labeldrop` 移除 `sn`。按上例用 `instance` 保存別名，依賴序號的儀表板和告警改用 `sn`。跨機部署須顯式指定可達的宿主機地址。
+2. 可同時切換兩端，或暫時設 `EXPORTER_ALLOW_LEGACY_QUERY=true` 先升級 exporter。此開關僅允許舊的 URL 憑據，與 HTTP／HTTPS 選擇無關。舊 URL 仍可能出現在目標頁或日誌中。
+3. 重新載入採集配置。在目標頁確認 URL 帶有 `sn`，且不含帳號和密碼。檢查 `up` 與 `probe_success` 後關閉相容開關並重建 exporter 容器。既有的歷史標籤與存取日誌不會自動清除。
 
 ## 3. 確認資料和告警
 
@@ -91,18 +133,40 @@ scrape_configs:
 |---|---|
 | `up{job="ecoflow"}` | 1 表示抓取成功。0 表示抓取失敗，先查網路、埠與參數 |
 | `probe_success{job="ecoflow"}` | 1 表示已連線和訂閱，並有新鮮、有效的電量和 AC 旗標 |
-| `ecoflow_battery_soc_percent{job="ecoflow"} < 20` | 電量低於 20%，門檻可調 |
+| `ecoflow_battery_soc_percent{job="ecoflow",sn="YOUR_DEVICE_SN"}` | 按完整 SN 查詢一台設備的電量 |
+| `ecoflow_battery_soc_percent{job="ecoflow"} < 30` | 電量低於 30%，範例在低於 10% 時提升告警等級 |
 | `ecoflow_ac_connected{job="ecoflow"} == 0` | 設備原生 AC 接入旗標為 0。正式告警前以實機對照旗標與市電狀態 |
+| `increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0` | 最近兩分鐘有觀測到 AC 斷開，需有足夠的抓取樣本 |
 | `ecoflow_metric_available{job="ecoflow",metric="ac_connected"} == 0` | AC 資料未知或已過期，應獨立告警 |
 | `absent_over_time(up{job="ecoflow",instance="home-ups"}[5m])` | 指定目標已有 5 分鐘沒有抓取狀態。依實際別名替換 `home-ups` |
 
-用現有的 vmalert 或 Prometheus 規則處理低電量、AC 未接入、`probe_success == 0`、`up == 0` 和目標消失。依抓取間隔留出啟動寬限。Exporter 自身不推送通知。
+### 可選告警與儀表板
+
+- [告警規則](examples/vmalert.yml) 包含 AC 未接入、短暫中斷、兩級低電量、MQTT 失聯、資料缺失或過期、抓取失敗及目標消失。預設抓取和評估間隔為 15 秒。先按 [告警說明](examples/ALERTS.md) 核對設備別名，目標消失規則預設檢查 `home-ups`。
+- [Grafana 儀表板](examples/grafana.json) 可按設備查看電量、功率、AC 事件及採集狀態。見 [匯入說明](examples/GRAFANA.md)。
+- 兩份示例均獨立於 exporter。部署 exporter 不會安裝規則、改動儀表板或推送通知。
+
+### AC 事件的計算方式
+
+| 指標 | 何時更新 |
+|---|---|
+| `ecoflow_ac_outages_total` | 有效旗標從 1 變為 0 時累加 |
+| `ecoflow_ac_restores_total` | 有效旗標從 0 變為 1 時累加 |
+| `ecoflow_ac_last_outage_timestamp_seconds` | 最近斷開的本機接收時間，Unix 秒 |
+| `ecoflow_ac_last_restore_timestamp_seconds` | 最近恢復的本機接收時間，Unix 秒 |
+| `ecoflow_ac_last_outage_duration_seconds` | 最近一次中斷從斷開到恢復的經過秒數，僅在可完整配對時提供 |
+
+首次有效讀數只建立基準。啟動時若已斷開，`ecoflow_ac_connected` 仍為 0，恢復時可計一次恢復，但因缺少起點而不輸出時長。重複旗標可維持連續性，快取、回覆及其他欄位不會延長 AC 旗標的有效期。
+
+失聯、無效旗標、前一筆 AC 讀數過期或時鐘回撥造成時間倒序時，下一個有效讀數重新建立基準。新的斷開會清除上一次時長。時長按單調時鐘計算，避免以兩個不相干的時間戳推算。
+
+計數與最近事件保存在各設備會話的記憶體中。MQTT 重連保留歷史，會話閒置回收、憑據變更建立新會話或進程重啟後從零開始。多次中斷都會累加，時間和時長只保留最近值。若在下次抓取前重啟，未抓取的事件可能遺失。
 
 ### HTTP 端點
 
 | 路徑 | 用途 |
 |---|---|
-| `/probe` | 單台設備的讀數與診斷。參數錯誤回 400，滿載時的新目標、服務停止中或會話啟動失敗回 503。雲端登入失敗仍可能回 200，請查 `probe_success` |
+| `/probe` | 單台設備的讀數與診斷。缺少或無法解析 Basic 標頭回 401。參數錯誤、混用憑據或未啟用的 URL 憑據回 400，滿載時的新目標、服務停止中或會話啟動失敗回 503。雲端登入失敗仍可能回 200，請查 `probe_success` |
 | `/metrics` | 會話池統計，包括 `ecoflow_exporter_sessions` 和建立、復用、回收、拒絕計數 |
 | `/healthz` | 服務存活檢查，供 Docker 使用 |
 | `/readyz` | 至少一台設備有有效 SOC 和 AC 旗標時回 200，否則回 503。多台設備應各自查 `probe_success` |
@@ -131,6 +195,12 @@ scrape_configs:
 | 環境變數 | 預設值 | 用途 |
 |---|---|---|
 | `ECOFLOW_API_HOST` | `api-cn.ecoflow.com` | 可由目標的 `api_host` 覆寫 |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 使用的映像，測試開發版請設定為自建映像 |
+| `EXPORTER_BIND_IP` | `127.0.0.1` | 宿主機發布埠的綁定地址，與 HTTP／HTTPS 無關 |
+| `EXPORTER_ALLOW_LEGACY_QUERY` | `false` | 暫時接受舊版 URL 憑據，不能與認證標頭混用 |
+| `EXPORTER_TLS_ENABLED` | `false` | `true` 提供 HTTPS，`false` 使用純 HTTP。亦接受 `1` 與 `0` |
+| `EXPORTER_TLS_CERT_FILE`、`EXPORTER_TLS_KEY_FILE` | `/run/exporter-tls/tls.crt`、`/run/exporter-tls/tls.key` | 啟用 TLS 時使用，可成對指定其他路徑 |
+| `EXPORTER_TLS_SERVER_NAME` | `ecoflow-exporter` | 自簽時預設的 SAN 和 exporter 健康檢查驗證的名稱 |
 | `EXPORTER_PORT` | `9098` | Compose 預設映射宿主機同一埠 |
 | `EXPORTER_LISTEN` | `0.0.0.0` | 原生執行時可調，Compose 中固定為容器內所有介面 |
 | `ECOFLOW_STALE_SECONDS` | `120` | 單項資料的過期門檻，單位為秒 |

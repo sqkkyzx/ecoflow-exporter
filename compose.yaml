@@ -1,14 +1,19 @@
 services:
   ecoflow-exporter:
-    image: ghcr.io/sqkkyzx/ecoflow-exporter:latest
+    image: ${EXPORTER_IMAGE:-ghcr.io/sqkkyzx/ecoflow-exporter:latest}
     restart: unless-stopped
     stop_grace_period: 30s
     ports:
-      - "${EXPORTER_PORT:-9098}:${EXPORTER_PORT:-9098}"
+      - "${EXPORTER_BIND_IP:-127.0.0.1}:${EXPORTER_PORT:-9098}:${EXPORTER_PORT:-9098}"
+    volumes:
+      - ./secrets/exporter-tls:/run/exporter-tls:ro
     environment:
       ECOFLOW_API_HOST: ${ECOFLOW_API_HOST:-api-cn.ecoflow.com}
       EXPORTER_PORT: ${EXPORTER_PORT:-9098}
       EXPORTER_LISTEN: 0.0.0.0
+      EXPORTER_TLS_ENABLED: "${EXPORTER_TLS_ENABLED-false}"
+      EXPORTER_TLS_SERVER_NAME: "${EXPORTER_TLS_SERVER_NAME:-ecoflow-exporter}"
+      EXPORTER_ALLOW_LEGACY_QUERY: "${EXPORTER_ALLOW_LEGACY_QUERY:-false}"
       ECOFLOW_STALE_SECONDS: ${ECOFLOW_STALE_SECONDS:-120}
       ECOFLOW_READ_COOLDOWN_SECONDS: ${ECOFLOW_READ_COOLDOWN_SECONDS:-30}
       ECOFLOW_RECONNECT_MIN_SECONDS: ${ECOFLOW_RECONNECT_MIN_SECONDS:-5}

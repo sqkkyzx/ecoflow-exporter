@@ -1,5 +1,6 @@
 """Offline checks for the native HTTP acceptance test."""
 from contextlib import redirect_stdout
+import base64
 import io
 import json
 import os
@@ -17,7 +18,9 @@ from validation import live_smoke
 
 class LiveSmokeTests(unittest.TestCase):
     def setUp(self):
-        self.config = Config("13800000000", 'FAKE secret"+', "R655TEST1234")
+        self.config = Config("13800000000", ' FAKE 測試:secret"+ ', "R655TEST1234")
+        self.credentials = f"{self.config.account}:{self.config.password}"
+        self.encoded = base64.b64encode(self.credentials.encode("utf-8")).decode("ascii")
         self.state = {
             "device": "river3", "now": 1020, "connected": True, "subscribed": True,
             "login_ok": True, "probe_success": True,
@@ -40,11 +43,29 @@ class LiveSmokeTests(unittest.TestCase):
             opener.return_value.open.side_effect = responses
             code = live_smoke.check_probes(self.config, Path(directory), duration=len(bodies), interval=1,
                                            check_recovery=check_recovery)
+            self.requests = opener.return_value.open.call_args_list
+            self.handlers = opener.call_args.args
             result = (Path(directory) / "summary.json").read_text()
             metrics = Path(directory) / "metrics.prom"
-            for secret in (self.config.account, self.config.password, self.config.sn):
+            for secret in (self.config.account, self.config.password, self.config.sn, self.encoded):
                 self.assertNotIn(secret, result + output.getvalue())
             return code, json.loads(result), metrics.read_bytes() if metrics.exists() else None
+
+    def test_sn_and_alias_in_loopback_url_with_utf8_basic_and_redirects_blocked(self):
+        self.check_responses([render_metrics(self.state)] * 2)
+        self.assertEqual(len(self.requests), 2)
+        for call in self.requests:
+            request = call.args[0]
+            endpoint, _, query = request.full_url.partition("?")
+            self.assertEqual(endpoint, "http://127.0.0.1:9098/probe")
+            self.assertEqual(urllib.parse.parse_qs(query, keep_blank_values=True),
+                             {"sn": [self.config.sn], "device_name": [self.config.device_name]})
+            self.assertEqual(request.get_header("Authorization"), "Basic " + self.encoded)
+            self.assertNotIn("Authorization", request.headers)
+        proxy = next(h for h in self.handlers if isinstance(h, urllib.request.ProxyHandler))
+        self.assertEqual(proxy.proxies, {})
+        handler = next(h for h in self.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
+        self.assertIsNone(handler.redirect_request(request, None, 302, "", {}, "https://example.invalid/"))
 
     def test_accepts_warming_up_then_valid_zero_readings(self):
         final = render_metrics(self.state)
@@ -100,7 +121,7 @@ class LiveSmokeTests(unittest.TestCase):
 
     def test_leaks_abort_before_metrics_or_exception_text_can_be_saved(self):
         for secret in (self.config.sn, self.config.account, self.config.password,
-                       urllib.parse.quote_plus(self.config.password)):
+                       urllib.parse.quote_plus(self.config.password), self.encoded, "Basic " + self.encoded):
             code, summary, saved = self.check_responses([render_metrics(self.state) + b"# " + secret.encode()])
             self.assertEqual(code, 1)
             self.assertTrue(summary["credentials_in_metrics"])

@@ -12,6 +12,10 @@ config/.profile-*
 config/mac-system-roots.pem
 work/
 secrets/
+*.key
+*.pem
+*.p12
+*.pfx
 artifacts/
 local/
 probe/ecoflow-wifi-cloud-probe/results/

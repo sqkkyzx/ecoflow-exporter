@@ -4,21 +4,22 @@
 
 ## P0 · 隱私與漏報
 
-- [ ] **SEC-01　讓 vmagent 只傳設備別名。** [現有配置](vmagent.yml) 把密碼放進 URL，並保留帳號和以 SN 命名的 instance。[HTTP 入口](exporter.py) 增加服務端只讀憑據映射，例如 `/probe?target=home-ups`。設計舊參數的遷移與顯式兼容選項，評估預設限制埠暴露範圍。
-  - 驗收時用合成憑據檢查 vmagent 目標頁、完整請求、代理與程式日誌、錯誤回覆、指標及最終標籤。別名模式不應出現帳密和 SN。未知別名不得觸發登入，混用兩種模式應明確拒絕。
+- [x] **SEC-01　將帳號和密碼移出抓取 URL 與標籤。** [Basic Auth](vmagent.yml) 支援明文和憑據檔，同帳號多台設備共用 job。`sn` 保留為普通標籤，並作為抓取參數。Exporter 不持久化帳密，使用者自行選擇 HTTP 或 HTTPS，無來源網段判斷。舊 URL 帳密預設關閉，混用時拒絕。詳見 [遷移說明](README.md)、[傳輸測試](test_transport.py) 和 [驗證記錄](VALIDATION.md)。
 - [x] **DATA-01　修復 CMS 心跳電量解碼。** v0.1.1 的兩個入口皆解析 `msg32_2_1.cms_batt_soc`，保留 0% 與小數。缺值不刷新時間，同一包內的異常值不覆蓋有效值。見 [協議測試](test_protocol.py) 和 [Mac 測試](probe/ecoflow-wifi-cloud-probe/test_probe.py)。
-- [ ] **AC-01　保存兩次抓取之間的 AC 狀態變化。** [Collector.receive](exporter.py) 只保留末值。15 秒抓取間隔內若已收到 `1 → 0 → 1`，兩次抓取都只看見 1。增加觀測到的中斷／恢復計數、最近時間和持續時長，定義重啟及會話回收後的行為。
-  - 用假時鐘重播 7 秒中斷，下一次抓取要能辨識一次中斷與一次恢復。重複、快取、首次讀數、斷線、過期和重連不得製造事件。網路中斷期間沒有觀測到的狀態保持未知。
-  - 在有實機測試條件時對照市電、原生旗標與告警時間，確認這台設備的旗標語義。保留獨立的失聯告警。
+- [x] **AC-01　保存兩次抓取之間的 AC 狀態變化。** v0.2.0 在 [Collector.receive](exporter.py) 記錄斷開與恢復次數、最近時間和完整時長。見 [假時鐘測試](test_ac_events.py) 與 [容器中的 7 秒中斷回放](VALIDATION.md)。
+- [ ] **AC-02　實機對照。** 在有實機測試條件時，對照市電、設備原生旗標、接收時間與實際通知送達時間，確認上報延遲及監控網路失聯時的行為。
 
 ## P1 · 採集可靠性與驗證
+
+- [x] **TLS-01　支援自簽 HTTPS 直連。** [自簽工具](scripts/generate_tls.py) 產生含 SAN 的伺服器憑證，拒絕覆寫。採集端信任公開憑證，私鑰留在 exporter 主機。見 [部署與換證](README.md)、[傳輸測試](test_transport.py) 和 [驗證記錄](VALIDATION.md)。
 
 - [x] **DATA-02　統一有效性、補讀和就緒判斷。** v0.1.1 兩端共用 [有效性與補讀規則](recovery.py)。[快照測試](test_exporter.py) 和 [Mac 補讀測試](probe/ecoflow-wifi-cloud-probe/test_read_recovery.py) 覆蓋合法零值、備選來源、無效值冷卻、斷線、時間回撥和 120 秒邊界。
 - [x] **POOL-01　滿載時保護活躍會話。** v0.1.1 在容量 2、3 台輪流抓取 5 輪的 [模擬](test_pool.py) 中只建立 2 次、主動驅逐 0 次、拒絕 5 次。超額目標回 503，閒置達 TTL 後可回收名額。
 - [x] **POOL-02　修正建立失敗與停機時序。** v0.1.1 啟動失敗可清理後重試，停止時拒絕新會話並通知所有採集執行緒，共用等待期限。見 [併發與停機測試](test_pool.py)。
 - [x] **TEST-01　修正 [Mac 實機驗證](validation/live_smoke.py)。** v0.1.1 使用 macOS 根證書及分類錯誤，逐次解析 HTTP 回應並檢查憑據遮蔽。見 [離線測試](test_live_smoke.py) 和 [實測結果](VALIDATION.md)。先前登入失敗的根因未確定。
 - [ ] **TEST-02　確認手機 App 完全退出時的長期運行。** 在已確認手機狀態的條件下重跑 [實機驗證](docs/TESTING.md)，記錄啟動時間與超過 120 秒後的補讀、恢復。另以 Linux 容器執行相同設備的驗證。
-- [ ] **CI-01　補齊 [發布檢查](.github/workflows/publish-container.yml)。** PR 和 push 都執行兩組離線測試、密鑰掃描與無帳密容器啟動檢查。發布依賴驗證成功。關閉 metadata-action 的自動 latest，僅允許 main 額外發布 latest。用舊提交的模擬標籤驗證不覆蓋 latest。
+- [x] **CI-01　補齊 [發布檢查](.github/workflows/publish-container.yml)。** PR 和 push 先跑離線測試、密鑰掃描、規則測試和[容器檢查](.github/scripts/smoke-container.sh)。發布前驗證兩個架構的映像，只有 main 產生 `latest`。見 [本機驗證和標籤模擬](VALIDATION.md)。遠端 Actions 結果待推送後確認。
+- [x] **OBS-01　交付可選的 [vmalert 規則](examples/ALERTS.md) 和 [Grafana 儀表板](examples/GRAFANA.md)。** 已以[合成序列](examples/vmalert.test.yml)驗證告警觸發和恢復，儀表板已在隔離環境匯入。詳見 [驗證記錄](VALIDATION.md)。
 
 ## P2 · 重構與刪減
 
@@ -28,5 +29,4 @@
 
 ## 後續功能
 
-- [ ] **OBS-01　交付 vmalert 規則和 Grafana 儀表板。** 區分低電量、AC 未接入、短時中斷、資料過期、抓取失敗與目標消失。短時中斷規則依賴 AC-01。以合成序列驗證觸發與恢復，不將未知值畫成 0。
 - [ ] **POOL-03　評估同帳號多設備共用登入與 MQTT。** 先確認訂閱權限、憑據刷新和設備隔離。以兩台設備驗證個別離線、移除及更新憑據不影響其他設備，再決定是否替代現行每設備一條會話的設計。

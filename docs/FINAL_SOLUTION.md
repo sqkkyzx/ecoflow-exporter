@@ -36,16 +36,19 @@ Exporter 不採用固定每 60 秒請求。連線和訂閱成功後：
 - 過期、斷線或未訂閱時省略物理數值 series，另保留 `available`、`age`、連線和錯誤指標。
 - AC 輸出功率用絕對值展示；原始方向不作市電判斷。
 
+## AC 事件與告警
+
+收到即時 property 時，在更新設備讀數的同一把鎖內處理 AC 旗標變化。兩個計數器分別累計 1 → 0、0 → 1，時間戳使用本機接收時間，時長以單調時鐘衡量。新中斷先清除舊時長。有效旗標間隔超過新鮮度門檻、時間倒序、無效旗標或 MQTT 斷線會中止配對。重連可延續同一設備會話的計數，但不會跨越失聯區間推算事件。
+
+每次抓取同時取出事件摘要和即時讀數。設備會話回收或進程重啟後重新累計。只有送達的旗標變化可被記錄。[告警規則](../examples/ALERTS.md) 與 [儀表板](../examples/GRAFANA.md) 可獨立採用，均無須讓 exporter 取得監控系統的管理權限。
+
 ## 部署
 
-在專案根目錄執行以下命令。預設埠為 9098。Compose 從 GHCR 拉取已發布映像；每個 target 的帳密與 SN 由 vmagent `/probe` 配置傳入。相同配置會復用進程內 MQTT session，閒置 TTL 到期後才關閉。
+v0.2.0 在 9098 提供服務。`EXPORTER_TLS_ENABLED=false` 使用 HTTP，`true` 由 exporter 在同一埠直接提供 HTTPS。由部署者選擇協議，服務不按來源地址自動判斷。宿主機對外綁定地址與傳輸協議分開設定。
 
-```sh
-cp .env.example .env
-chmod 600 .env
-docker compose pull
-docker compose up -d
-```
+[自簽工具](../scripts/generate_tls.py) 可從映像以 `--generate-tls` 單次執行，只產生伺服器憑證與私鑰。正式服務唯讀掛載憑證目錄。部署者自行決定採集端驗證方式，exporter 的 TLS 開關不影響採集端設定或 EcoFlow 雲端 API 和 MQTT 的信任設定。
+
+[vmagent 配置](../vmagent.yml) 每個帳號一個 job。在 Basic Auth 的 `username` 和 `password` 直接填入帳號與 App 密碼，或用 `username_file` 和 `password_file` 讀檔。每台設備各設 `sn` 和 `instance`，採集端將它們複製為 `/probe` 的 `sn` 和 `device_name` 參數，保留原標籤供查詢。SN 在 URL 和指標中可見，舊的 URL 帳密模式預設關閉。Exporter 為各台設備分別建立會話，僅在記憶體中使用帳密登入與重連。請參照 [部署與遷移步驟](../README.md)。
 
 部署檔未使用 privileged、host network、USB 或藍牙。
 
@@ -54,4 +57,4 @@ docker compose up -d
 - 已實測目標是中國區 RIVER 3 UPS，SN 前綴 R655；R654 使用同一 schema，可配置嘗試。
 - 官方 `iot-open` API 在中國區實測返回服務不可用；此方案使用 App 帳密登入和 App MQTT certification，不是官方 AK/SK API。
 - RIVER 3 UPS 官方手冊沒有 Plus 的 USB-B／Power Manager 通訊路徑，因此沒有套用 RIVER 3 Plus 的 USB/NUT 方案。
-- Docker image build、容器運行和 VM/CT 部署尚未在本機驗證；本機 Docker CLI/daemon 不存在。
+- 已在臨時 Debian VM 驗證 Linux ARM64 與以 QEMU 執行的 AMD64 容器。未對真實設備做停復電驗收，未部署至使用者的 VM 或 CT。詳見[驗證記錄](../VALIDATION.md)。

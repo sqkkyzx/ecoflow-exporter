@@ -1,0 +1,1299 @@
+{
+  "__inputs": [
+    {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "description": "選擇目前儲存 /probe 指標的 Prometheus 相容資料來源。",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "description": "EcoFlow RIVER 3 UPS 單台設備監測。AC 接入狀態來自原生旗標，資料空白時無法判定是否中斷。",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "title": "剩餘電量",
+      "description": "電量低於 30% 顯示橙色，低於 10% 顯示紅色。",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "green",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_soc_percent{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_soc_percent\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "剩餘電量",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "AC 輸入",
+      "description": "原生 AC 接入旗標。無資料時狀態未知，0 W 不能用來判定是否接入。",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "未接入"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "已接入"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_connected{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_connected\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "AC 輸入",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "HTTP 抓取",
+      "description": "同一工作內多個目標共用別名時暫停展示該設備的數值。",
+      "gridPos": {
+        "x": 11,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "抓取失敗"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "正常"
+                }
+              }
+            },
+            {
+              "type": "range",
+              "options": {
+                "from": 2,
+                "to": 1000000.0,
+                "result": {
+                  "text": "別名重複",
+                  "color": "orange",
+                  "index": 2
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) unless (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) > 1) or (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) > 1)",
+          "legendFormat": "HTTP 抓取",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "MQTT",
+      "description": "雲端 MQTT 連線狀態。連線成功後仍須等待訂閱及有效讀數。",
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "離線"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "連線"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_mqtt_connected{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "MQTT",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "核心讀數",
+      "description": "就緒代表 MQTT 已訂閱，電量和 AC 旗標都在有效期內。",
+      "gridPos": {
+        "x": 19,
+        "y": 0,
+        "w": 5,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "red",
+                  "index": 0,
+                  "text": "未就緒"
+                },
+                "1": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "就緒"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (probe_success{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "核心讀數",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "AC 與採集狀態",
+      "description": "每格代表查詢取樣時刻的狀態，空白代表缺值。短於抓取間隔的事件請對照下方累計次數。",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 6
+      },
+      "type": "state-timeline",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "color": "red",
+                        "index": 0,
+                        "text": "未接入"
+                      },
+                      "1": {
+                        "color": "green",
+                        "index": 1,
+                        "text": "已接入"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "color": "red",
+                        "index": 0,
+                        "text": "未就緒"
+                      },
+                      "1": {
+                        "color": "green",
+                        "index": 1,
+                        "text": "就緒"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "color": "red",
+                        "index": 0,
+                        "text": "離線"
+                      },
+                      "1": {
+                        "color": "green",
+                        "index": 1,
+                        "text": "連線"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "D"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "color": "red",
+                        "index": 0,
+                        "text": "抓取失敗"
+                      },
+                      "1": {
+                        "color": "green",
+                        "index": 1,
+                        "text": "正常"
+                      }
+                    }
+                  },
+                  {
+                    "type": "range",
+                    "options": {
+                      "from": 2,
+                      "to": 1000000.0,
+                      "result": {
+                        "text": "別名重複",
+                        "color": "orange",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_connected{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_connected\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "AC 輸入",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (probe_success{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "核心讀數",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "max by (instance) (ecoflow_mqtt_connected{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "MQTT",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "expr": "max by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) unless (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) > 1) or (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) > 1)",
+          "legendFormat": "HTTP 抓取",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "center",
+        "rowHeight": 0.82,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "AC 斷開次數",
+      "description": "目前會話觀測到的 1 → 0 次數。會話重建或服務重啟後重新計數。",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_outages_total{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "AC 斷開次數",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "AC 恢復次數",
+      "description": "目前會話觀測到的 0 → 1 次數。會話重建或服務重啟後重新計數。",
+      "gridPos": {
+        "x": 4,
+        "y": 10,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_restores_total{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "AC 恢復次數",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "最近斷開",
+      "description": "Exporter 觀測到此變化的時間，使用瀏覽器時區。",
+      "gridPos": {
+        "x": 8,
+        "y": 10,
+        "w": 5,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "time:MM-DD HH:mm:ss",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max by (instance) (ecoflow_ac_last_outage_timestamp_seconds{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)) * 1000",
+          "legendFormat": "最近斷開",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "最近恢復",
+      "description": "Exporter 觀測到此變化的時間，使用瀏覽器時區。",
+      "gridPos": {
+        "x": 13,
+        "y": 10,
+        "w": 5,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "time:MM-DD HH:mm:ss",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max by (instance) (ecoflow_ac_last_restore_timestamp_seconds{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)) * 1000",
+          "legendFormat": "最近恢復",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "最近一次中斷時長",
+      "description": "須連續觀測到斷開和恢復。新中斷尚未結束，或兩端缺少有效觀測時留空。",
+      "gridPos": {
+        "x": 18,
+        "y": 10,
+        "w": 6,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 1,
+          "unit": "s",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_last_outage_duration_seconds{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "最近一次中斷時長",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "AC 事件累計",
+      "description": "每個向上階梯代表新觀測到的變化。兩條線可能重合。計數下降可能是會話重建。",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 13,
+        "h": 7
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_outages_total{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "斷開",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_ac_restores_total{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "恢復",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "欄位接收年齡",
+      "description": "自 exporter 收到有效欄位以來經過的時間。已過期的欄位仍可能保留年齡。",
+      "gridPos": {
+        "x": 13,
+        "y": 14,
+        "w": 11,
+        "h": 7
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "s",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_metric_age_seconds{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_soc_percent\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電量",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_metric_age_seconds{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_connected\"} and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "AC 旗標",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "電量趨勢",
+      "description": "只顯示有效的電量讀數，未知時留空。",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "decimals": 1,
+          "unit": "percent",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_soc_percent{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_soc_percent\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電量",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "AC 功率",
+      "description": "輸出以絕對值顯示。零瓦是有效值，未上報的欄位不補零。",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 1,
+          "unit": "watt",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_ac_input_power_watts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_input_power_watts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "輸入",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_ac_output_power_watts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"ac_output_power_watts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "輸出",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "ecoflow",
+    "ups"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "job",
+        "type": "textbox",
+        "label": "工作",
+        "hide": 0,
+        "query": "ecoflow",
+        "current": {
+          "text": "ecoflow",
+          "value": "ecoflow"
+        }
+      },
+      {
+        "name": "instance",
+        "type": "query",
+        "label": "設備",
+        "description": "單選同一工作內唯一的設備別名。",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "query": {
+          "qryType": 1,
+          "label": "instance",
+          "metric": "up",
+          "labelFilters": [
+            {
+              "label": "job",
+              "op": "=",
+              "value": "$job"
+            },
+            {
+              "label": "sn",
+              "op": "!=",
+              "value": ""
+            }
+          ],
+          "query": "label_values(up{job=\"$job\",sn!=\"\"}, instance)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 2,
+        "regex": "",
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "options": [],
+        "current": {}
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "EcoFlow UPS · 電源與採集",
+  "uid": null,
+  "version": 1
+}
