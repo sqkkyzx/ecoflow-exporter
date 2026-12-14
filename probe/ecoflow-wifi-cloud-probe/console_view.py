@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import math
 
-from read_recovery import (AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS, finite_number as _number,
-                           valid_flag, valid_soc)
+from shared import (AC_INPUT_KEYS, AC_OUTPUT_KEYS, SOC_KEYS, finite_number as _number,
+                    valid_flag, valid_soc)
 
 
 def _display_number(value: float) -> str:

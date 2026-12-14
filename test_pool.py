@@ -152,7 +152,7 @@ class PoolTests(unittest.TestCase):
         pool = self.make_pool(factory)
         pool.get(target(1))
         pool.get(target(2))
-        with patch("exporter.time.monotonic", side_effect=[100, 100, 104]):
+        with patch("sessions.time.monotonic", side_effect=[100, 100, 104]):
             pool.stop(timeout=5)
         self.assertEqual(waits, [5, 1])
 

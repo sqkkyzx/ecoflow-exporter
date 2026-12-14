@@ -1,7 +1,7 @@
 import unittest
 
 from probe import Telemetry
-from read_recovery import ReadRecovery, missing_or_stale
+from shared import ReadRecovery, missing_or_stale
 
 
 class ReadRecoveryTests(unittest.TestCase):

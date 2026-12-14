@@ -21,7 +21,7 @@ security find-certificate -a -p /System/Library/Keychains/SystemRootCertificates
 export SSL_CERT_FILE="$PROBE_CA"
 export PIP_CERT="$PROBE_CA"
 export PYTHONDONTWRITEBYTECODE=1
-if ! "$PROBE_ENV/bin/python" -c 'import paho.mqtt.client; import probe; import ef_river3_pb2' >/dev/null 2>&1; then
+if ! "$PROBE_ENV/bin/python" -c 'import paho.mqtt.client; import probe' >/dev/null 2>&1; then
   "$PROBE_ENV/bin/python" -m pip install --disable-pip-version-check --index-url https://pypi.org/simple -r "$PROBE_DIR/requirements.txt"
 fi
 "$PROBE_ENV/bin/python" "$PROBE_DIR/probe.py" wizard || PROBE_EXIT=$?

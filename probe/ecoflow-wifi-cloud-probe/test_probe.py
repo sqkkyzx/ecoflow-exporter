@@ -6,15 +6,34 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import probe
-import ef_river3_pb2 as pb
+import protocol
+from vendor import ef_river3_pb2 as pb
 
 
 class ProbeTests(unittest.TestCase):
+    def test_standalone_entry_point_imports_without_project_on_pythonpath(self):
+        script = Path(__file__).resolve().with_name("probe.py")
+        result = subprocess.run([sys.executable, "-B", "-E", script, "--help"],
+                                cwd=script.parent.parent, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"wizard", result.stdout)
+
+    def test_shared_protocol_and_schema(self):
+        project = Path(__file__).resolve().parents[2]
+        self.assertEqual(Path(protocol.__file__).resolve(), project / "protocol.py")
+        self.assertEqual(Path(pb.__file__).resolve(), project / "vendor" / "ef_river3_pb2.py")
+        for name in ("filtered", "decode_message", "read_request", "app_client_id"):
+            self.assertIs(getattr(probe, name), getattr(protocol, name))
+        with self.assertRaises(probe.ProbeError):
+            probe.read_request("invalid-format")
+
     def packet(self, message, command=21, xor=False):
         packet = pb.River3HeaderMessage()
         header = packet.header.add()

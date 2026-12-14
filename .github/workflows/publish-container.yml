@@ -64,7 +64,7 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.https.yaml config --quiet
-          docker build -t ecoflow-exporter:ci .
+          docker build --build-arg VCS_REF="$GITHUB_SHA" -t ecoflow-exporter:ci .
           bash .github/scripts/smoke-container.sh ecoflow-exporter:ci linux/amd64
 
   publish:
@@ -112,6 +112,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          build-args: VCS_REF=${{ github.sha }}
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

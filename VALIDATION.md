@@ -1,5 +1,31 @@
 # 驗證記錄
 
+## v0.3.0 · 採集診斷、版本與共用協議 · 2026-12-14
+
+### 同帳號三台合成設備
+
+在 Linux ARM64 容器停用外部網路，只在容器回環介面啟動臨時 MQTT 3.1.1 測試伺服器和 exporter。以合成 API 取代 App 登入與領取憑據，實際執行 Paho 2.1.0、[採集器](collector.py)、[會話池](sessions.py) 和 [HTTPS Basic Auth](web.py)。MQTT 和 HTTPS 均驗證伺服器憑證及名稱。
+
+| 合成上報或回應 | `ecoflow_collection_state` | `probe_success` | 診斷結果 |
+|---|---|---:|---|
+| 有效電量與 AC 旗標 | `ready` | 1 | 電量 65%，AC 旗標 1 |
+| SUBACK 回傳 1、128 | `subscription_rejected` | 0 | `operation="get_reply"` 的返回碼為 128，正常項目沒有拒絕碼 |
+| CONNACK 回傳 5 | `connect_rejected` | 0 | Paho 回呼將該碼映射為 135，記在 `operation="connect"` |
+
+測試發現拒絕回呼與下一輪背景處理之間曾有約 0.5 秒的時間差，首次讀到拒絕狀態時可能還沒有返回碼。修正後在同一把鎖內更新狀態、返回碼、時間與計數。連續 5 輪測試中，第一次讀到拒絕時已有對應返回碼和 1 次失敗，重複斷線回呼不會再累加。
+
+三台各有獨立的 MQTT 會話。另兩台被拒後重讀第一台仍為就緒。日誌和 exporter 原始輸出未包含合成帳密、SN、UID、Token 或 MQTT 憑據。真實部署時 `sn` 仍按原設計出現在抓取參數與採集端保留的目標標籤。
+
+### 回歸與建置
+
+- macOS Python 3.13、Linux ARM64 和 QEMU 模擬的 Linux AMD64 各通過 99 項 exporter 和 50 項 Mac 工具測試。[診斷測試](test_diagnostics.py) 覆蓋登入、取得憑據、連線、訂閱、逾時、斷線、早於 SUBACK 的即時上報、臨界時間、恢復與版本遮蔽。
+- 與 v0.2.0 對照空池、預熱、合法零值、資料過期、斷線及使用後的池統計。6 份快照中的 140 筆既有樣本名稱、標籤與數值均一致。
+- 使用 3,840 組合成目標參數比對 v0.2.0 和新版[設定校驗](config.py)，接受及拒絕結果與有效設定一致。在隔離副本執行 Mac 的 `start.command` 並用選項 5 讀取合成資料，0% 和 AC 旗標 0 均正常顯示。
+- 在臨時 Debian 13 環境以 Docker 26.1.5 和 Python 3.12.16 建置。兩個架構均以 `10001:10001` 運行，通過 [HTTP 與 HTTPS 容器檢查](.github/scripts/smoke-container.sh)。ARM64 以合成的完整提交 SHA 驗證版本指標，AMD64 驗證未指定提交時回傳 `unknown`。Compose 2.26.1 基礎檔及 HTTPS 覆蓋檔通過校驗，ARM64 上切換 HTTPS 與 HTTP 均達到 `healthy`。
+- promtool 3.17.0 檢查會話池、拒絕和就緒三組指標，並驗證既有 8 條告警規則和規則測試。actionlint 與 ShellCheck 檢查本地建置流程及冒煙測試腳本。
+
+**驗證範圍**　以上使用本機工作目錄，未使用個人憑據或真實設備。未驗證手機 App 退出後的長期運行、實際市電中斷及通知送達。沒有更改 MQTT 認證更新、重試等待、訂閱項目、按需補讀或每台設備一條會話的策略。
+
 ## v0.2.0 · AC 事件、可選告警、儀表板與雙架構容器 · 2026-12-14
 
 ### 兩次抓取間的 7 秒中斷

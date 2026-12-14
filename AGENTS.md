@@ -2,14 +2,17 @@
 
 適用於整個倉庫。先看 [README](README.md) 了解使用方式，再看 [TODO](TODO.md) 和 [驗證記錄](VALIDATION.md) 確認已知問題與實測範圍。待辦清單是候選工作，按本次任務的範圍處理。
 
+[英文首頁](README.md)、[簡體中文](README.zh-CN.md) 與 [繁體中文](README.zh-TW.md) 的語言切換連結、命令、指標與設定說明需保持同步。
+
 ## 先找到需要改的位置
 
 | 要改的行為 | 入口 | 主要驗證 |
 |---|---|---|
-| HTTP、雲端登入、MQTT、會話生命週期 | [exporter.py](exporter.py) 的 `ServerConfig`、`CloudAPI`、`Collector`、`SessionPool`、`http_server` | [test_exporter.py](test_exporter.py)、[test_pool.py](test_pool.py)、[test_live_smoke.py](test_live_smoke.py) |
+| CLI、版本、設定、HTTP | [exporter.py](exporter.py)、[build_info.py](build_info.py)、[config.py](config.py)、[web.py](web.py) | [test_config.py](test_config.py)、[test_transport.py](test_transport.py) |
+| 登入、MQTT、會話生命週期 | [cloud.py](cloud.py)、[collector.py](collector.py)、[sessions.py](sessions.py) | [test_exporter.py](test_exporter.py)、[test_pool.py](test_pool.py)、[test_live_smoke.py](test_live_smoke.py) |
 | 協議解碼、唯讀請求 | [protocol.py](protocol.py)、[schema](vendor/ef_river3.proto) | [test_protocol.py](test_protocol.py) 的合成 Protobuf，覆蓋缺欄位、明確的 0 和巢狀欄位 |
-| 新鮮度、補讀、Prometheus 輸出 | [recovery.py](recovery.py)、[metrics.py](metrics.py) | [test_metrics.py](test_metrics.py) 與會話測試 |
-| AC 事件、告警與儀表板 | [exporter.py](exporter.py) 的 `_ACEvents`、[metrics.py](metrics.py)、[examples](examples/) | [事件回放](test_ac_events.py)、[規則測試](examples/vmalert.test.yml) |
+| 新鮮度、補讀、Prometheus 輸出 | [recovery.py](recovery.py)、[metrics.py](metrics.py) | [test_metrics.py](test_metrics.py)、[test_diagnostics.py](test_diagnostics.py) 與會話測試 |
+| AC 事件、告警與儀表板 | [collector.py](collector.py) 的 `_ACEvents`、[metrics.py](metrics.py)、[examples](examples/) | [事件回放](test_ac_events.py)、[規則測試](examples/vmalert.test.yml) |
 | Mac 探測、摘要、鑰匙圈 | [probe](probe/ecoflow-wifi-cloud-probe/README.md) | 該目錄的 `test_*.py` |
 | 部署、抓取、發布 | [Compose](compose.yaml)、[vmagent](vmagent.yml)、[Dockerfile](Dockerfile)、[Actions](.github/workflows/publish-container.yml) | 配置解析、容器啟動、HTTP 和標籤檢查 |
 
@@ -20,8 +23,9 @@
 - 只用有效的非快取 property 更新欄位。retained、`get_reply` 和雲端快照不能刷新即時讀數。分別計算欄位年齡，斷線清除舊會話的即時值。記錄的是本地接收時間。
 - 有效的 0% 和 AC 旗標 0 必須保留。未知、過期或斷線時省略物理數值，透過可用性指標表達缺值。AC 狀態只看原生旗標，不能用 0 W、0 V 或 MQTT 失聯推導停電。
 - AC 變化在接收時記錄。收到第一個有效值時只建立基準。中斷後不可跨越失聯或過期區間配對。設備會話內 MQTT 重連保留歷史，回收或程序重啟才重新累計。範例規則和儀表板獨立於 exporter，不自動部署。
-- 正式入口是 `SessionPool`。設備指標在 `/probe`，池統計在 `/metrics`。維持相同目標併發抓取只建立一條會話。變更名稱、單位、標籤或查詢參數時，同步更新範例、遷移說明與測試。
-- 兩個入口共用 [補讀與有效性判斷](recovery.py)。這個模組只用標準庫，Mac 工具無須安裝 Prometheus 套件。兩份協議解碼器仍須同步修改和測試。更新第三方 schema 時保留 [NOTICE](NOTICE) 與 [授權](vendor/LICENSE)，勿直接手改生成的 `*_pb2.py`。
+- 正式入口是 `SessionPool`。設備指標在 `/probe`，池統計與版本在 `/metrics`。維持相同目標併發抓取只建立一條會話。變更名稱、單位、標籤或查詢參數時，同步更新範例、遷移說明與測試。
+- 設備診斷的狀態、失敗原因與訂閱項目只用固定值。不得將原始雲端訊息放入標籤或日誌。只有核心資料更新且電量與 AC 都新鮮時才能刷新最近成功時間。保持原有重連總數與按原因分組的計數之和相同。
+- 兩個入口共用 [協議與唯讀請求](protocol.py)、[補讀與有效性判斷](recovery.py) 和根目錄的 `vendor/`。Mac 工具以 [shared.py](probe/ecoflow-wifi-cloud-probe/shared.py) 匯入，無須安裝 Prometheus 套件。更新第三方 schema 時保留 [NOTICE](NOTICE) 與 [授權](vendor/LICENSE)，勿直接手改生成的 `*_pb2.py`。
 
 ## 本機資料與憑據
 

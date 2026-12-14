@@ -16,9 +16,13 @@ COPY requirements.txt ./requirements.txt
 RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY --chown=10001:10001 exporter.py protocol.py recovery.py metrics.py ./
+COPY --chown=10001:10001 build_info.py config.py cloud.py collector.py sessions.py web.py ./
 COPY --chown=10001:10001 scripts/generate_tls.py ./scripts/
 COPY --chown=10001:10001 LICENSE NOTICE ./
 COPY --chown=10001:10001 vendor/ ./vendor/
+
+ARG VCS_REF=unknown
+RUN printf '%s\n' "$VCS_REF" > /app/REVISION
 
 USER 10001:10001
 EXPOSE 9098

@@ -61,7 +61,9 @@ macOS 可能要求解鎖或允許 Python 存取鑰匙圈。若取消／拒絕，
 
 工具只發布到當前 SN 的 `/thing/property/get`，不具備任意 topic 或 `set` 控制入口。讀回的 snapshot 可能是雲端快取，與即時 property 推送分開記錄；僅取得快取不能當作持續監控成功。
 
-本工具與 exporter 共用專案根目錄的 [recovery.py](../../recovery.py)，請保留原目錄結構。電量接受顯示封包、BMS 與 CMS 心跳中 0–100% 的讀數。AC 旗標只接受 0／1。同組任一候選有效且新鮮即可。AC 輸入和輸出功率若從未上報，不觸發補讀。預設接收超過 120 秒才算過期，`--read-cooldown` 預設 30 秒。快取回覆不會刷新即時欄位的時間。
+本工具透過 [shared.py](shared.py) 載入專案根目錄的 [協議解碼與唯讀請求](../../protocol.py)、[補讀規則](../../recovery.py) 和 [Protobuf schema](../../vendor/ef_river3.proto)。請保留原目錄結構。
+
+電量接受顯示封包、BMS 與 CMS 心跳中 0–100% 的讀數。AC 旗標只接受 0／1。同組任一候選有效且新鮮即可。AC 輸入和輸出功率若從未上報，不觸發補讀。預設接收超過 120 秒才算過期，`--read-cooldown` 預設 30 秒。快取回覆不會刷新即時欄位的時間。
 
 已有官方海外區 Key 才測對應區域，不要盲目跨區反覆登入：
 
@@ -87,7 +89,7 @@ macOS 可能要求解鎖或允許 Python 存取鑰匙圈。若取消／拒絕，
 
 ## 來源與授權
 
-- RIVER 3 cloud 協議／protobuf schema／get 請求與 client ID 格式：[`tolwi/hassio-ecoflow-cloud` de02d680](https://github.com/tolwi/hassio-ecoflow-cloud/tree/de02d680cdfe1adcec60c43047ff3ed3da15e0ee)，Apache-2.0。`vendor/` 的 `.proto` 和 `_pb2.py` 原樣保留，完整授權見 `vendor/LICENSE`。
+- RIVER 3 cloud 協議／protobuf schema／get 請求與 client ID 格式：[`tolwi/hassio-ecoflow-cloud` de02d680](https://github.com/tolwi/hassio-ecoflow-cloud/tree/de02d680cdfe1adcec60c43047ff3ed3da15e0ee)，Apache-2.0。專案根目錄的 [vendor](../../vendor/) 保留未修改的 `.proto` 和 `_pb2.py`，詳見 [來源聲明](../../NOTICE) 與 [授權](../../vendor/LICENSE)。
 - 中國區手機號登入參考：[`nphil/ha-ecoflow-iot` e4f14d20](https://github.com/nphil/ha-ecoflow-iot/blob/e4f14d204e44e49cf76e2e874e71d5ea22776a4f/custom_components/ecoflow_iot/eflib/login.py)；亦由 [`rabits/ha-ef-ble` v1.3.0](https://github.com/rabits/ha-ef-ble/blob/v1.3.0/custom_components/ef_ble/eflib/login.py) 交叉核對。本工具獨立實作其請求格式。
 - 海外 RIVER 3 UPS App 雲端路徑使用案例：[`domhughes/ecoflow-river3-desk-ups-ha`](https://github.com/domhughes/ecoflow-river3-desk-ups-ha)。這不是國行實測證據。
 - 舊型號 LAN TCP8055 專案：[`iTechMedic/ha-ecoflow-local`](https://github.com/iTechMedic/ha-ecoflow-local)，支援表沒有 RIVER 3。

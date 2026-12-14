@@ -1,6 +1,5 @@
 import base64
 import http.client
-import json
 from pathlib import Path
 import socket
 import ssl
@@ -10,22 +9,16 @@ import time
 import unittest
 import urllib.error
 import urllib.parse
-import urllib.request
 from unittest.mock import Mock, patch
 
 from prometheus_client.parser import text_string_to_metric_families
 
+from collector import SessionResult
 from exporter import (CloudAPI, CloudError, Collector, Config, ConfigError, ServerConfig,
                       SessionPool, config_fingerprint, http_server)
 from metrics import render_metrics
 from recovery import ReadRecovery, missing_or_stale
-import protocol
-import ef_river3_pb2 as pb
-
-
-def metric_values(raw):
-    return {sample.name + str(sorted(sample.labels.items())): sample.value
-            for family in text_string_to_metric_families(raw.decode()) for sample in family.samples}
+from vendor import ef_river3_pb2 as pb
 
 
 def packet(**values):
@@ -231,7 +224,7 @@ class AuthTests(unittest.TestCase):
         collector = Collector(self.config(), mqtt_factory=Mock(return_value=client))
         with self.assertLogs("ecoflow_exporter", level="WARNING") as logs:
             result = collector._session("123", ("mqtt.ecoflow.com", 8883, "USER", "SECRET"))
-        self.assertEqual(result, ("network", False))
+        self.assertEqual(result, SessionResult("connect_failed"))
         self.assertIn("code=tls_certificate", logs.output[0])
         self.assertNotIn("PRIVATE_PASSWORD", str(logs.output))
         client.disconnect.assert_called_once()
@@ -256,41 +249,64 @@ class AuthTests(unittest.TestCase):
 
 
 class HTTPTests(unittest.TestCase):
-    def test_http_scrapes_do_not_trigger_login_and_remain_healthy_during_cloud_failure(self):
+    def test_health_and_readiness_use_the_same_pool_as_authenticated_probes(self):
         class OfflineAPI:
             calls = 0
+            failed = threading.Event()
+
             def login(self):
                 self.calls += 1
+                self.failed.set()
                 raise CloudError("login", "network")
+
         api = OfflineAPI()
-        collector = Collector(Config("13800000000", "PASSWORD", "R655TEST1234"), api=api)
-        server = http_server(collector, "127.0.0.1", 0)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        collector.start()
+        pool = SessionPool(ServerConfig(), collector_factory=lambda config: Collector(config, api=api))
+        server = http_server(pool, "127.0.0.1", 0)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
-        address = f"http://127.0.0.1:{server.server_port}"
-        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        try:
-            for _ in range(3):
-                with local.open(address + "/metrics", timeout=2) as response:
-                    self.assertEqual(response.status, 200)
-                    self.assertTrue(list(text_string_to_metric_families(response.read().decode())))
-            with local.open(address + "/healthz", timeout=2) as response:
-                self.assertEqual(response.status, 200)
-            with self.assertRaises(urllib.error.HTTPError) as error:
-                local.open(address + "/readyz", timeout=2)
-            self.assertEqual(error.exception.code, 503)
-            error.exception.close()
-            self.assertEqual(api.calls, 1)
-            collector.connected = collector.subscribed = True
-            collector.receive(packet(cms_batt_soc=80, plug_in_info_ac_charger_flag=1))
-            with local.open(address + "/readyz", timeout=2) as response:
-                self.assertEqual(response.status, 200)
-        finally:
-            collector.stop()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+        self.addCleanup(pool.stop)
+        self.addCleanup(thread.join, timeout=2)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def get(path):
+            client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+            try:
+                headers = {"Authorization": ProbeSessionTests.basic()} if path.startswith("/probe") else {}
+                client.request("GET", path, headers=headers)
+                response = client.getresponse()
+                return response.status, response.read()
+            finally:
+                client.close()
+
+        self.assertEqual(get("/readyz")[0], 503)
+        for _ in range(3):
+            status, body = get("/probe?sn=R655TEST1234")
+            self.assertEqual(status, 200)
+            self.assertIn(b'probe_success{device="river3"} 0.0', body)
+            self.assertTrue(list(text_string_to_metric_families(body.decode())))
+        self.assertTrue(api.failed.wait(2))
+        self.assertEqual(api.calls, 1)
+        self.assertEqual(get("/healthz")[0], 200)
+        self.assertEqual(get("/readyz")[0], 503)
+        self.assertNotIn(b"probe_success", get("/metrics")[1])
+        self.assertEqual(get("/probe?sn=R654TEST5678")[0], 200)
+        first, second = [entry.collector for entry in pool.sessions.values()]
+        with first.lock:
+            first.connected = first.subscribed = True
+            first.receive(packet(cms_batt_soc=80, plug_in_info_ac_charger_flag=1))
+        self.assertEqual(get("/readyz")[0], 200)
+        self.assertIn(b'probe_success{device="river3"} 1.0', get("/probe?sn=R655TEST1234")[1])
+        self.assertIn(b'probe_success{device="river3"} 0.0', get("/probe?sn=R654TEST5678")[1])
+        first._reset_connection()
+        self.assertEqual(get("/readyz")[0], 503)
+        with second.lock:
+            second.connected = second.subscribed = True
+            second.receive(packet(cms_batt_soc=0, plug_in_info_ac_charger_flag=0))
+        self.assertEqual(get("/readyz")[0], 200)
+        pool.stop_event.set()
+        self.assertEqual(get("/readyz")[0], 503)
+        self.assertEqual(get("/healthz")[0], 503)
 
 
 class ProbeSessionTests(unittest.TestCase):
@@ -541,14 +557,14 @@ class RecoveryTests(unittest.TestCase):
         return collector, api
 
     def test_network_reconnect_reuses_login_and_certification_with_backoff(self):
-        collector, api = self.run_supervisor([("network", False), ("network", False), ("network", False)])
+        collector, api = self.run_supervisor([SessionResult() for _ in range(3)])
         self.assertEqual((api.logins, api.certs), (1, 1))
         waits = collector.stop_event.waits
         self.assertTrue(waits[0] < waits[1] < waits[2])
         self.assertEqual(collector.counters["reconnects"], 2)
 
     def test_mqtt_authorization_rejection_refreshes_cert_without_repeating_password_login(self):
-        collector, api = self.run_supervisor([("auth", False), ("network", False)])
+        collector, api = self.run_supervisor([SessionResult("connect_rejected", auth=True), SessionResult()])
         self.assertEqual((api.logins, api.certs), (1, 2))
         self.assertEqual(collector.stop_event.waits[0], 300)
         self.assertEqual(collector.counters["auth_errors"], 1)

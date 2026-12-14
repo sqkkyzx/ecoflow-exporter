@@ -122,12 +122,12 @@ class MetricsTests(unittest.TestCase):
     def test_credentials_and_metadata_are_never_exposed(self):
         self.state.update({"phone": "PRIVATE_PHONE", "password": "PRIVATE_PASSWORD",
                            "sn": "PRIVATE_SN", "uid": "PRIVATE_UID", "token": "PRIVATE_TOKEN"})
-        body = render_metrics(self.state, {"password": "PRIVATE_CONFIG_PASSWORD"}).decode()
-        for secret in ("PRIVATE_PHONE", "PRIVATE_PASSWORD", "PRIVATE_SN", "PRIVATE_UID", "PRIVATE_TOKEN", "PRIVATE_CONFIG_PASSWORD"):
+        body = render_metrics(self.state).decode()
+        for secret in ("PRIVATE_PHONE", "PRIVATE_PASSWORD", "PRIVATE_SN", "PRIVATE_UID", "PRIVATE_TOKEN"):
             self.assertNotIn(secret, body)
         for family in text_string_to_metric_families(body):
             for sample in family.samples:
-                self.assertTrue(set(sample.labels) <= {"device", "metric", "reason"})
+                self.assertTrue(set(sample.labels) <= {"device", "metric", "reason", "state", "operation"})
 
     def test_registry_is_isolated_between_scrapes(self):
         first = render_metrics(self.state)

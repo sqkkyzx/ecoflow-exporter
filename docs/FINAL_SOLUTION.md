@@ -14,7 +14,13 @@ RIVER 3 UPS（R655）
   → VictoriaMetrics / vmalert / 通知
 ```
 
-Exporter 按目標配置指紋在進程內維持 MQTT 會話。相同配置在閒置期限內的後續 `/probe` 只續租並讀取一次快照，以同一時刻判斷 `probe_success` 和各項指標。新目標先使用過期會話釋出的名額。若仍滿載，回 HTTP 503 並增加 `ecoflow_exporter_sessions_rejected_total`。`/metrics` 只提供會話池統計。
+Exporter 按目標配置指紋在進程內維持 MQTT 會話。相同配置在閒置期限內的後續 `/probe` 只續租並讀取一次快照，以同一時刻判斷 `probe_success` 和各項指標。新目標先使用過期會話釋出的名額。若仍滿載，回 HTTP 503 並增加 `ecoflow_exporter_sessions_rejected_total`。`/metrics` 提供會話池統計和建置資訊，不需要設備憑據。
+
+## 採集診斷
+
+`/probe` 透過 [採集狀態與歷史指標](../README.zh-TW.md#採集診斷) 區分登入、取得 MQTT 憑據、建立連線、訂閱和資料接收。連線與訂閱的拒絕碼分開記錄，日誌以 `property` 和 `get_reply` 區分訂閱項目，避免輸出完整 topic。每次重連按上一條 MQTT 連線結束的原因統計。重試過程中的 API 失敗獨立記錄，不會覆蓋待重連的原因。
+
+核心讀數恢復時清零連續失敗次數，保留最近失敗原因和時間。只收到功率、快取或補讀回覆都不會推進最近成功時間。未收到上報、欄位缺失和資料過期時，設備是否在線仍未知。
 
 ## 按需補讀
 

@@ -65,15 +65,40 @@ def _selected(values: dict, spec: MetricSpec, now: float) -> tuple[float, float,
     return max(candidates, key=lambda entry: entry[1]) if candidates else None
 
 
-def snapshot_ready(snapshot: dict) -> bool:
-    """Use the same instant and valid candidates as the per-metric gauges."""
+MQTT_FAILURES = ("connect_failed", "connect_rejected", "connect_timeout", "subscription_failed",
+                 "subscription_rejected", "subscription_timeout", "disconnected", "internal_error")
+FAILURES = ("login_failed", "certification_failed", *MQTT_FAILURES)
+PHASES = ("starting", "login", "certification", "connecting", "subscribing", *FAILURES)
+
+
+def core_reading(values: dict, now: float, stale: float) -> tuple[str, float | None]:
+    """Evaluate the same SOC and AC candidates used by the individual gauges."""
+    readings = [_selected(values, spec, now) for spec in (SOC, AC_FLAG)]
+    if any(item is not None and item[2] > stale for item in readings):
+        return "stale_data", None
+    if None in readings:
+        return "incomplete_data", None
+    return "ready", max(item[1] for item in readings)
+
+
+def collection_state(snapshot: dict) -> str:
     if snapshot.get("connected") is not True or snapshot.get("subscribed") is not True:
-        return False
-    for spec in (SOC, AC_FLAG):
-        reading = _selected(snapshot["values"], spec, snapshot["now"])
-        if reading is None or reading[2] > snapshot["stale_seconds"]:
-            return False
-    return True
+        phase = snapshot.get("phase")
+        return phase if phase in PHASES else "starting"
+    values = snapshot.get("values") or {}
+    now = _number(snapshot.get("now")) or 0.0
+    stale = _number(snapshot.get("stale_seconds"))
+    if stale is None or stale <= 0:
+        stale = 120.0
+    if not values:
+        since = _number(snapshot.get("subscribed_at"))
+        return "no_data" if since is not None and now - since > stale else "waiting_data"
+    state, _ = core_reading(values, now, stale)
+    return state
+
+
+def snapshot_ready(snapshot: dict) -> bool:
+    return collection_state(snapshot) == "ready"
 
 
 def _gauge(name: str, help_text: str, labels: list[str], value: float, *, extra_labels=None):
@@ -85,6 +110,39 @@ def _gauge(name: str, help_text: str, labels: list[str], value: float, *, extra_
 def _counter_value(value) -> float:
     number = _number(value)
     return number if number is not None and number >= 0 else 0
+
+
+def _diagnostics(snapshot, device, now):
+    # All label values other than the existing device alias are local constants.
+    yield _gauge("ecoflow_collection_state", "Current collection phase or telemetry state.",
+                 [device, collection_state(snapshot)], 1, extra_labels=["state"])
+    yield _gauge("ecoflow_consecutive_failures", "Background failures since fresh core telemetry was received.",
+                 [device], _counter_value(snapshot.get("consecutive_failures")))
+    last_success = _number(snapshot.get("last_success_timestamp"))
+    if last_success is not None and 0 <= last_success <= now:
+        yield _gauge("ecoflow_last_success_timestamp_seconds",
+                     "Unix receipt time of the latest valid core update with fresh SOC and AC flag.",
+                     [device], last_success)
+    failure = snapshot.get("last_failure")
+    timestamp = _number(snapshot.get("last_failure_timestamp"))
+    if failure in FAILURES and timestamp is not None and 0 <= timestamp <= now:
+        yield _gauge("ecoflow_last_failure_timestamp_seconds", "Unix time of the last background failure.",
+                     [device, failure], timestamp, extra_labels=["reason"])
+    rejections = GaugeMetricFamily("ecoflow_mqtt_last_rejection_code",
+                                   "MQTT reason codes from the last rejected connection or subscription.",
+                                   labels=["device", "operation"])
+    for operation in ("connect", "property", "get_reply"):
+        code = snapshot.get("rejections", {}).get(operation)
+        if isinstance(code, int) and 128 <= code <= 255:
+            rejections.add_metric([device, operation], code)
+    if rejections.samples:
+        yield rejections
+    reconnects = CounterMetricFamily("ecoflow_mqtt_reconnects_by_reason",
+                                     "MQTT reconnect attempts by cause of the preceding MQTT session end.",
+                                     labels=["device", "reason"])
+    for reason in MQTT_FAILURES:
+        reconnects.add_metric([device, reason], _counter_value(snapshot.get("reconnects_by_reason", {}).get(reason)))
+    yield reconnects
 
 
 class _EcoFlowCollector:
@@ -113,6 +171,7 @@ class _EcoFlowCollector:
         yield _gauge("ecoflow_mqtt_subscribed", "Whether the device subscriptions are acknowledged.", labels, int(subscribed))
         yield _gauge("ecoflow_login_success", "Whether the most recent account login succeeded.", labels,
                      int(snapshot.get("login_ok") is True))
+        yield from _diagnostics(snapshot, device, now)
 
         values = snapshot.get("values")
         if not isinstance(values, dict):
@@ -204,17 +263,15 @@ class _EcoFlowCollector:
         yield reads
 
 
-def render_metrics(snapshot: dict, config: dict | None = None) -> bytes:
+def render_metrics(snapshot: dict) -> bytes:
     """Return Prometheus text exposition with a registry scoped to this scrape.
 
     ``values`` must contain only genuine non-cached live telemetry. Its timestamps
-    are local receipt times, not unverified device-provided timestamps. ``config``
-    is reserved for caller compatibility and is deliberately never exposed as
-    labels, since it may contain account credentials.
+    are local receipt times, not unverified device-provided timestamps.
     """
     registry = CollectorRegistry(auto_describe=False)
     registry.register(_EcoFlowCollector(snapshot))
     return generate_latest(registry)
 
 
-__all__ = ["DEVICE_METRICS", "render_metrics", "snapshot_ready"]
+__all__ = ["DEVICE_METRICS", "collection_state", "core_reading", "render_metrics", "snapshot_ready"]

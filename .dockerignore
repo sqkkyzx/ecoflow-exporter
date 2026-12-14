@@ -3,6 +3,12 @@
 !Dockerfile
 !requirements.txt
 !exporter.py
+!build_info.py
+!cloud.py
+!collector.py
+!config.py
+!sessions.py
+!web.py
 !protocol.py
 !recovery.py
 !metrics.py

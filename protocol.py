@@ -1,4 +1,4 @@
-"""RIVER 3 cloud telemetry protocol, adapted from the verified local probe.
+"""RIVER 3 cloud telemetry protocol, shared by the exporter and Mac probe.
 
 Schema: tolwi/hassio-ecoflow-cloud de02d680 (Apache-2.0); see NOTICE.
 Only the fixed /get read envelope can be encoded; no device controls.
@@ -6,18 +6,20 @@ Only the fixed /get read envelope can be encoded; no device controls.
 import base64
 import json
 import math
-from pathlib import Path
 import re
 import secrets
-import sys
 import time
 import uuid
 
-from recovery import merge_packet_fields
+from google.protobuf.json_format import MessageToDict
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
+from recovery import merge_packet_fields
+from vendor import ef_river3_pb2 as pb
+
+
 class ProbeError(ValueError):
     pass
+
 
 FIELDS = {
     "cms_batt_soc", "bms_batt_soc", "pow_in_sum_w", "pow_out_sum_w",
@@ -28,6 +30,7 @@ FIELDS = {
     "bms_chg_dsg_state", "cms_chg_dsg_state", "dev_sleep_state", "ups_alram",
     "bms_heartbeat_soc", "bms_heartbeat_display_soc", "bms_heartbeat_remaining_minutes",
 }
+
 
 def filtered(data: dict) -> dict:
     if not isinstance(data, dict):
@@ -43,10 +46,9 @@ def filtered(data: dict) -> dict:
             result[key] = value
     return result
 
+
 def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
     """Preserve explicit zero/False readings and omit absent optional fields."""
-    import ef_river3_pb2 as pb
-    from google.protobuf.json_format import MessageToDict
     if len(payload) > 2_000_000:
         return {}, [], "oversize"
     try:
@@ -104,9 +106,9 @@ def decode_message(payload: bytes) -> tuple[dict, list[dict], str]:
         headers.append(metadata)
     return merged, headers, "protobuf"
 
+
 def read_request(request_format: str = "json") -> str | bytes:
     if request_format == "protobuf":
-        import ef_river3_pb2 as pb
         packet = pb.River3HeaderMessage()
         header = packet.header.add(src=32, dest=32, seq=int(time.time() * 1000) & 0x7fffffff)
         setattr(header, "from", "Android")
@@ -118,6 +120,7 @@ def read_request(request_format: str = "json") -> str | bytes:
     return json.dumps({"from": "HomeAssistant", "id": str(secrets.randbelow(90000) + 999910000),
                        "version": "1.1", "moduleType": 0,
                        "operateType": "latestQuotas", "params": {}})
+
 
 def app_client_id(user_id: str) -> str:
     # This is the format assigned by tolwi's actual login path. Its longer
