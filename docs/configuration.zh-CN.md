@@ -4,7 +4,7 @@
 
 每个 EcoFlow 账号使用一个 `/probe` 抓取任务。同一任务中的设备共用账号和密码，各自使用独立的序列号（SN）与别名。可单独抓取 `/metrics` 获取服务信息，无需提供 EcoFlow 凭据。
 
-请先核对[设备支持表](devices.zh-CN.md)。v0.7.0 支持 `R655`、`R651` 和试验性的 `R654`。三者使用相同的抓取配置。请通过 `probe_success` 确认电量和 AC 状态是否都有效且未过期。
+请先核对[设备支持表](devices.zh-CN.md)。v0.8.0 支持 `R655`、`R651` 和试验性的 `R654`。三者使用相同的抓取配置。请通过 `probe_success` 确认电量和 AC 状态是否都有效且未过期。
 
 ## 准备凭据
 
@@ -57,7 +57,15 @@ scrape_configs:
     relabel_configs:
       - source_labels: [sn]
         target_label: __param_sn
+      - source_labels: [instance, device_name]
+        separator: "\t"
+        regex: '\s*\t(.*\S.*)'
+        target_label: instance
       - source_labels: [instance]
+        regex: '(.*\S.*)'
+        target_label: __param_device_name
+      - source_labels: [device_name]
+        regex: '(.*\S.*)'
         target_label: __param_device_name
 
   - job_name: ecoflow-office
@@ -77,7 +85,15 @@ scrape_configs:
     relabel_configs:
       - source_labels: [sn]
         target_label: __param_sn
+      - source_labels: [instance, device_name]
+        separator: "\t"
+        regex: '\s*\t(.*\S.*)'
+        target_label: instance
       - source_labels: [instance]
+        regex: '(.*\S.*)'
+        target_label: __param_device_name
+      - source_labels: [device_name]
+        regex: '(.*\S.*)'
         target_label: __param_device_name
 
   - job_name: ecoflow-exporter
@@ -92,13 +108,38 @@ scrape_configs:
 
 同一账号添加设备时，在原任务内增加一组完整的 `targets` 和 `labels`。添加另一个账号时，复制设备抓取任务，使用独立的 `job_name` 和凭据，并相应调整告警与仪表板的任务筛选条件。如果只需监控 exporter 服务，保留最后一个任务即可。它只采集会话统计和版本信息，不会触发 EcoFlow 登录。
 
+## 一个账号、三台设备
+
+只保留上面的 `ecoflow` 任务，将其中的 `static_configs` 替换为以下内容，保留完整的 `relabel_configs`。三台设备共用一个 exporter 地址，每台填写不同的 SN 和别名。
+
+```yaml
+static_configs:
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_HOME_UPS_SN'
+      device_name: home-ups
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_DESK_UPS_SN'
+      device_name: desk-ups
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_OFFICE_SN'
+      device_name: office-river
+```
+
+查询 `up{job="ecoflow"}`，确认能看到三个不同的 `instance` 值。[仪表板](../examples/GRAFANA.md)和[告警](../examples/ALERTS.md)使用这些别名。请在目标消失告警规则中逐台列出预期别名。
+
 ## 目标标签与区域
 
 | 设置 | 填写内容 | 作用 |
 |---|---|---|
 | `targets` | 采集端能访问的 exporter 地址 | 在同一 Docker 网络中使用 `ecoflow-exporter:9098`。`scheme` 要与服务协议一致。 |
 | `sn` | 完整设备序列号，8–40 位英文字母或数字 | 采集端将其复制到 `__param_sn` 并保留原始 `sn` 标签。Exporter 响应中不含 SN。 |
-| `instance` | 唯一别名，1–64 个可显示字符，避开账号、密码和 SN | 采集端保留 `instance`，将其复制到 `__param_device_name`。Exporter 以 `device` 标签返回别名，未传参数时默认为 `river3`。 |
+| `instance` | 任务内唯一的目标别名 | 保留非空的 `instance`，为空时用 `device_name` 补上。 |
+| `device_name` | 可选的显示别名 | 优先将非空的 `device_name` 复制到 `__param_device_name`，否则使用 `instance`。Exporter 用 `device` 标签返回该别名。 |
+
+每台设备至少填写一个别名，使用 1–64 个可显示字符，避开账号、密码和 SN。原来只填写 `instance` 的目标可以沿用原配置。两个别名都为空时，上述规则会省略名称参数，exporter 默认返回 `device="river3"`。多台设备共用同一地址时，仪表板无法仅凭地址区分设备。
 
 SN 仍会出现在配置、目标页、抓取 URL 和存储的标签中。请限制对这些位置及备份的访问。代理日志应排除请求参数和 `Authorization`。[实测](development/validation.md)中，Prometheus 的 `/api/v1/status/config` 和 vmagent 的 `/config` 会显示直接填写的用户名并遮蔽密码。使用凭据文件后，这些页面也会隐藏用户名。
 
@@ -119,7 +160,7 @@ params:
 
 | 变量 | 默认值 | 用途 |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。快速开始示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0`。 |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。快速开始示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.8.0`。 |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | 宿主机发布端口的地址。 |
 | `EXPORTER_LISTEN` | `0.0.0.0` | 服务监听地址。Compose 固定了容器内的监听地址。 |
 | `EXPORTER_PORT` | `9098` | TCP 端口，1–65535。Compose 在宿主机和容器内使用相同端口。 |
@@ -153,7 +194,7 @@ params:
 
 同一 exporter 进程内，API 主机、规范化后的账号和密码（含前后空格）均相同的设备共用 App 登录、MQTT 凭据和一条 MQTT 连接。中国区手机号有无 `+86` 前缀均可。不同抓取任务也能共享连接。多个 exporter 副本各自登录。
 
-上例中，`home-ups` 和 `desk-ups` 共用一条连接，`office-ups` 使用另一条连接。三台设备共占用三个设备名额。每个 SN 的订阅、读数、补读冷却时间、AC 事件历史和空闲时间分别维护。同一设备改用其他别名抓取时，只有响应中的标签会变化。
+在两个账号的示例中，`home-ups` 和 `desk-ups` 共用一条连接，`office-ups` 使用另一条连接。在单账号示例中，三台设备共用一条连接。两个示例均占用三个设备名额。每个 SN 的订阅、读数、补读冷却时间、AC 事件历史和空闲时间分别维护。同一设备改用其他别名抓取时，只有响应中的标签会变化。
 
 `ECOFLOW_SESSION_TTL_SECONDS` 应明显长于抓取间隔。停止抓取单台设备后，空闲回收时会取消该设备的订阅。最后一台设备回收后才关闭共享连接。更换密码会另行登录，在旧会话过期前，每台受影响的设备都需要一个额外名额。若回收空闲会话后容量仍满，新目标会收到 HTTP 503 和 `session pool full`。现有设备继续采集。
 

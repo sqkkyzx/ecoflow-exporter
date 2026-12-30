@@ -13,6 +13,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 
 from .device_models import safe_device_labels
+from .measurements import EXTRA_READINGS
 from .recovery import (
     AC_FLAG_KEYS, AC_INPUT_KEYS, AC_OUTPUT_ENERGY_KEY, AC_OUTPUT_KEYS, SOC_KEYS,
     finite_number as _number, valid_energy_wh, valid_flag, valid_soc,
@@ -49,7 +50,7 @@ DEVICE_METRICS = (
                ("pow_out_sum_w",), _output_power),
     MetricSpec("solar_input_power_watts", "Solar input power in watts.", ("pow_get_pv",)),
     AC_FLAG,
-)
+) + tuple(MetricSpec(spec.name, spec.help, (spec.name,)) for spec in EXTRA_READINGS)
 
 
 def _selected(values: dict, spec: MetricSpec, now: float) -> tuple[float, float, float] | None:

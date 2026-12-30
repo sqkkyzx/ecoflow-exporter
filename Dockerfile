@@ -24,6 +24,7 @@ COPY --chown=10001:10001 \
     ecoflow_exporter/collector.py \
     ecoflow_exporter/config.py \
     ecoflow_exporter/device_models.py \
+    ecoflow_exporter/measurements.py \
     ecoflow_exporter/metrics.py \
     ecoflow_exporter/mqtt_session.py \
     ecoflow_exporter/protocol.py \

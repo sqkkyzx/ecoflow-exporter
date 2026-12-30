@@ -2,7 +2,7 @@
 
 **English** · [简体中文](metrics.zh-CN.md) · [繁體中文](metrics.zh-TW.md) · [Home](../README.md)
 
-This reference covers **v0.7.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
+This reference covers **v0.8.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
 
 ## Endpoints and labels
 
@@ -94,6 +94,89 @@ A continuous `1 → 0 → 1` between scrapes increments both counters. A transit
 ```promql
 increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 ```
+
+## Optional readings on `/probe`
+
+Version v0.8.0 adds **50 optional gauges** to the 8 existing device readings, for up to 58 readings per device. The [field mapping](../ecoflow_exporter/measurements.py) accepts each new value only from its listed live Protobuf report. Other commands and JSON fields with similar names cannot supply these values. A device may report only some of them.
+
+Each reading has its own availability, age and receipt time. A missing or invalid field leaves its last valid value and timestamp unchanged. Once that value expires, the exporter omits it and reports availability 0. An explicit zero remains valid. Check only the fields your alerts require. For example, query battery temperature availability per device.
+
+```promql
+ecoflow_metric_available{job="ecoflow",metric="battery_temperature_celsius"}
+```
+
+These readings can set `ecoflow_telemetry_available` to 1. They never trigger additional reads, determine `probe_success` or update `ecoflow_last_success_timestamp_seconds` on their own. Only the native AC connection flag establishes AC status.
+
+### BMS heartbeat `32/50` (26 readings)
+
+The exporter divides mV, mA and mAh by 1,000 to report V, A and Ah. Ampere-hours measure charge. Use the separate Wh reading for AC output energy. The BMS supplies the SOH estimates, cycle count and cumulative charge readings. Their calculation and reset conditions remain unverified. The exporter reports the raw fault, alarm and protection states without interpreting their codes.
+
+| Metric | Protobuf field | Unit and meaning |
+|---|---|---|
+| `ecoflow_battery_voltage_volts` | `vol` | Pack voltage (V) |
+| `ecoflow_battery_current_amperes` | `amp` | Pack current (A), with the reported sign |
+| `ecoflow_battery_temperature_celsius` | `temp` | Battery temperature (°C) |
+| `ecoflow_battery_cycles` | `cycles` | Reported cycle count |
+| `ecoflow_battery_soh_percent` | `soh` | Battery state of health (SOH, %) |
+| `ecoflow_battery_real_soh_percent` | `real_soh` | Reported real SOH estimate (%) |
+| `ecoflow_battery_cycle_soh_percent` | `cycle_soh` | Reported cycle SOH estimate (%) |
+| `ecoflow_battery_design_capacity_ah` | `design_cap` | Design capacity (Ah) |
+| `ecoflow_battery_full_capacity_ah` | `full_cap` | Full charge capacity (Ah) |
+| `ecoflow_battery_remaining_capacity_ah` | `remain_cap` | Remaining capacity (Ah) |
+| `ecoflow_battery_charged_ah` | `accu_chg_cap` | Cumulative charge (Ah) |
+| `ecoflow_battery_discharged_ah` | `accu_dsg_cap` | Cumulative discharge (Ah) |
+| `ecoflow_battery_input_power_watts` | `input_watts` | Battery input power (W) |
+| `ecoflow_battery_output_power_watts` | `output_watts` | Battery output power (W) |
+| `ecoflow_battery_cells_in_series` | `cell_series_num` | Number of cells in series |
+| `ecoflow_battery_cell_min_voltage_volts` | `min_cell_vol` | Lowest cell voltage (V) |
+| `ecoflow_battery_cell_max_voltage_volts` | `max_cell_vol` | Highest cell voltage (V) |
+| `ecoflow_battery_cell_voltage_difference_volts` | `max_vol_diff` | Reported cell voltage spread (V) |
+| `ecoflow_battery_cell_min_temperature_celsius` | `min_cell_temp` | Lowest cell temperature (°C) |
+| `ecoflow_battery_cell_max_temperature_celsius` | `max_cell_temp` | Highest cell temperature (°C) |
+| `ecoflow_battery_balance_state` | `balance_state` | Cell balancing state code |
+| `ecoflow_battery_fault_code` | `bms_fault` | BMS fault code |
+| `ecoflow_battery_alarm_state_1` | `bms_alarm_state1` | BMS alarm state 1 |
+| `ecoflow_battery_alarm_state_2` | `bms_alarm_state2` | BMS alarm state 2 |
+| `ecoflow_battery_protection_state_1` | `bms_protect_state1` | BMS protection state 1 |
+| `ecoflow_battery_protection_state_2` | `bms_protect_state2` | BMS protection state 2 |
+
+### Display report `254/21` (21 readings)
+
+Settings are read-only. For switches, 1 means enabled and 0 disabled. The UPS alarm flag and component error codes retain their reported values.
+
+| Metric | Protobuf field | Unit and meaning |
+|---|---|---|
+| `ecoflow_battery_charge_limit_percent` | `cms_max_chg_soc` | Upper charging limit (% SOC) |
+| `ecoflow_battery_discharge_limit_percent` | `cms_min_dsg_soc` | Lower discharging limit (% SOC) |
+| `ecoflow_battery_charge_state` | `bms_chg_dsg_state` | Battery state. 0 idle, 1 discharging, 2 charging |
+| `ecoflow_ac_output_frequency_hertz` | `ac_out_freq` | AC output frequency (Hz) |
+| `ecoflow_ac_charging_limit_watts` | `plug_in_info_ac_in_chg_pow_max` | AC charging power limit (W) |
+| `ecoflow_usb_a1_output_power_watts` | `pow_get_qcusb1` | USB-A 1 output power, absolute value (W) |
+| `ecoflow_usb_a2_output_power_watts` | `pow_get_qcusb2` | USB-A 2 output power, absolute value (W) |
+| `ecoflow_usb_c1_output_power_watts` | `pow_get_typec1` | USB-C 1 output power, absolute value (W) |
+| `ecoflow_usb_c2_output_power_watts` | `pow_get_typec2` | USB-C 2 output power, absolute value (W) |
+| `ecoflow_dc_12v_output_power_watts` | `pow_get_12v` | 12 V DC output power, absolute value (W) |
+| `ecoflow_solar_input_connected` | `plug_in_info_pv_flag` | PV input connection flag (0/1) |
+| `ecoflow_solar_input_current_limit_amperes` | `plug_in_info_pv_dc_amp_max` | PV input current limit (A) |
+| `ecoflow_backup_reserve_enabled` | `energy_backup_en` | Backup reserve enabled (0/1) |
+| `ecoflow_backup_reserve_percent` | `energy_backup_start_soc` | Backup reserve threshold (% SOC) |
+| `ecoflow_ac_always_on_enabled` | `ac_always_on_flag` | AC always-on setting (0/1) |
+| `ecoflow_xboost_enabled` | `xboost_en` | X-Boost enabled (0/1) |
+| `ecoflow_ups_alarm` | `ups_alram` | Native UPS alarm flag (0/1) |
+| `ecoflow_bms_error_code` | `bms_err_code` | BMS error code reported by the display |
+| `ecoflow_pd_error_code` | `pd_err_code` | PD error code |
+| `ecoflow_mppt_error_code` | `mppt_err_code` | MPPT error code |
+| `ecoflow_inverter_error_code` | `llc_inv_err_code` | Inverter error code |
+
+### Runtime report `254/22` (3 readings)
+
+In a [three-device test](development/validation.md), only the R651 sent these readings. Its runtime report indicated a 300-second interval. With the default 120-second freshness limit, these three readings can disappear between reports even while `probe_success=1`. The exporter waits for the next valid report and never substitutes the nominal output voltage.
+
+| Metric | Protobuf field | Unit and meaning |
+|---|---|---|
+| `ecoflow_ac_output_voltage_volts` | `plug_in_info_ac_out_vol` | Reported AC output voltage (V) |
+| `ecoflow_pcs_ac_temperature_celsius` | `temp_pcs_ac` | PCS AC temperature (°C) |
+| `ecoflow_pcs_dc_temperature_celsius` | `temp_pcs_dc` | PCS DC temperature (°C) |
 
 ## Session diagnostics on `/probe`
 

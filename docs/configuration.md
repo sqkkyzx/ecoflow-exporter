@@ -4,7 +4,7 @@
 
 Run one `/probe` job per EcoFlow account. Every device in that job uses the same credentials and has its own serial number (SN) and alias. An optional `/metrics` job collects service information with no EcoFlow credentials.
 
-Check the [device support table](devices.md) first. The exporter supports `R655`, `R651` and experimental `R654` in v0.7.0. All three use the same scrape settings. Check `probe_success` for fresh battery and AC readings.
+Check the [device support table](devices.md) first. The exporter supports `R655`, `R651` and experimental `R654` in v0.8.0. All three use the same scrape settings. Check `probe_success` for fresh battery and AC readings.
 
 ## Prepare credentials
 
@@ -57,7 +57,15 @@ scrape_configs:
     relabel_configs:
       - source_labels: [sn]
         target_label: __param_sn
+      - source_labels: [instance, device_name]
+        separator: "\t"
+        regex: '\s*\t(.*\S.*)'
+        target_label: instance
       - source_labels: [instance]
+        regex: '(.*\S.*)'
+        target_label: __param_device_name
+      - source_labels: [device_name]
+        regex: '(.*\S.*)'
         target_label: __param_device_name
 
   - job_name: ecoflow-office
@@ -77,7 +85,15 @@ scrape_configs:
     relabel_configs:
       - source_labels: [sn]
         target_label: __param_sn
+      - source_labels: [instance, device_name]
+        separator: "\t"
+        regex: '\s*\t(.*\S.*)'
+        target_label: instance
       - source_labels: [instance]
+        regex: '(.*\S.*)'
+        target_label: __param_device_name
+      - source_labels: [device_name]
+        regex: '(.*\S.*)'
         target_label: __param_device_name
 
   - job_name: ecoflow-exporter
@@ -92,13 +108,38 @@ scrape_configs:
 
 For additional devices under the same account, repeat the entire `targets` and `labels` entry in that job. For a different account, copy a device job and give it a unique `job_name` and separate credentials. Adjust alert and dashboard job filters accordingly. To monitor only the exporter process, keep just the last job. It collects session counts and build information without starting an EcoFlow login.
 
+## Three devices on one account
+
+Use just the `ecoflow` job above. Replace its `static_configs` block with the following entries and keep the full `relabel_configs` block. The three devices share one exporter address. Give each one a distinct SN and alias.
+
+```yaml
+static_configs:
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_HOME_UPS_SN'
+      device_name: home-ups
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_DESK_UPS_SN'
+      device_name: desk-ups
+  - targets: ['127.0.0.1:9098']
+    labels:
+      sn: 'YOUR_OFFICE_SN'
+      device_name: office-river
+```
+
+Check `up{job="ecoflow"}` for three distinct `instance` values. The [dashboard](../examples/GRAFANA.md) and [alerts](../examples/ALERTS.md) use these aliases. List each expected alias in the missing-target rule.
+
 ## Target labels and region
 
 | Setting | What to supply | What happens |
 |---|---|---|
 | `targets` | Exporter address reachable from the scraper | Use `ecoflow-exporter:9098` on a shared Docker network. Match `scheme` to the service. |
 | `sn` | Full device SN, 8–40 letters or digits | The scraper copies it to `__param_sn` and keeps the original `sn` label. The exporter omits the SN from its response. |
-| `instance` | Unique alias of 1–64 printable characters without the account, password or SN | The scraper keeps `instance` and copies it to `__param_device_name`. The exporter returns it as `device`, defaulting to `river3` if the parameter is absent. |
+| `instance` | Unique target alias within the job | The rules keep a nonempty `instance` and otherwise copy `device_name` into it. |
+| `device_name` | Optional display alias | The rules copy a nonempty `device_name` to `__param_device_name`, falling back to `instance`. The exporter returns that alias in the `device` label. |
+
+Set at least one alias per device. Use 1–64 printable characters and exclude credentials and the SN. Existing targets that set only `instance` keep their labels. If both aliases are blank, the rules omit the name parameter and the exporter defaults to `device="river3"`. An address alone cannot distinguish devices sharing one exporter in the dashboard.
 
 The SN remains visible in the configuration, target page, scrape URL and stored labels. Protect those locations and backups. Exclude request parameters and `Authorization` from proxy logs. In [tests](development/validation.md), Prometheus `/api/v1/status/config` and vmagent `/config` showed inline usernames and masked passwords. Credential files also hid usernames on those pages.
 
@@ -119,7 +160,7 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 
 | Variable | Default | Use |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0` to match the quick start. |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.8.0` to match the quick start. |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | Host address for the published port. |
 | `EXPORTER_LISTEN` | `0.0.0.0` | Listener address. Compose fixes it inside the container. |
 | `EXPORTER_PORT` | `9098` | TCP port, 1–65535. Compose uses the same port on both sides. |
@@ -153,7 +194,7 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 
 Within one exporter process, devices with the same API host, normalized account and exact password share the app login, MQTT credentials and one broker connection. The optional `+86` prefix makes no difference for mainland China accounts. Different jobs can share a connection. Separate exporter replicas log in independently.
 
-In the example above, `home-ups` and `desk-ups` share a connection and `office-ups` uses a second one. All three consume separate device slots. Each SN has its own subscriptions, readings, read cooldown, AC event history and idle timer. Reusing an SN with a different alias changes only the response label.
+In the two-account example, `home-ups` and `desk-ups` share a connection and `office-ups` uses a second one. In the single-account example, all three devices share one connection. Both examples use three device slots. Each SN has its own subscriptions, readings, read cooldown, AC event history and idle timer. Reusing an SN with a different alias changes only the response label.
 
 Keep `ECOFLOW_SESSION_TTL_SECONDS` comfortably above the scrape interval. Stopping scrapes for one device retires its subscriptions when the session is evicted. The connection closes when the last device leaves. Changing a password creates a separate login and needs a free slot for each affected device until the old sessions expire. If the pool is still full after idle eviction, a new target receives HTTP 503 and `session pool full`. Existing devices keep collecting.
 

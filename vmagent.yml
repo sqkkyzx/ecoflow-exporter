@@ -26,10 +26,28 @@ scrape_configs:
         labels:
           sn: 'YOUR_DEVICE_SN'
           instance: home-ups
-      # 同帳號的其他設備各加一組 targets 和 labels，使用各自的 SN 和別名。
+      # 同帳號的其他設備可共用此位址，逐台填入不同的 SN 和別名。
+      # - targets: ['ecoflow-exporter:9098']
+      #   labels:
+      #     sn: 'YOUR_DESK_UPS_SN'
+      #     device_name: desk-ups
+      # - targets: ['ecoflow-exporter:9098']
+      #   labels:
+      #     sn: 'YOUR_OFFICE_SN'
+      #     device_name: office-river
     relabel_configs:
       # 複製 SN 到抓取參數，保留原始 sn 標籤供查詢。
       - source_labels: [sn]
         target_label: __param_sn
+      # 別名不含 Tab。只在 instance 為空時，才以 device_name 區分同位址的設備。
+      - source_labels: [instance, device_name]
+        separator: "\t"
+        regex: '\s*\t(.*\S.*)'
+        target_label: instance
+      # 抓取參數優先使用 device_name，缺少時沿用 instance。
       - source_labels: [instance]
+        regex: '(.*\S.*)'
+        target_label: __param_device_name
+      - source_labels: [device_name]
+        regex: '(.*\S.*)'
         target_label: __param_device_name

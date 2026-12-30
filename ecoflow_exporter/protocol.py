@@ -16,6 +16,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import DecodeError
 
 from .device_models import DeviceIdentity, PRODUCTS
+from .measurements import extra_readings
 from .recovery import AC_OUTPUT_ENERGY_KEY, merge_packet_fields
 from vendor import ef_river3_pb2 as pb
 
@@ -126,6 +127,7 @@ def _river3(packet, encoding: str) -> tuple[dict, list[dict], str]:
             message = kind.FromString(_body(header))
         except DecodeError:
             continue
+        merged.update(extra_readings((header.cmd_func, header.cmd_id), message))
         if kind is pb.River3DisplayPropertyUpload and message.HasField("display_statistics_sum"):
             # A record may name an output without supplying a reading. Only
             # accept the native value here, never a similarly named JSON key.

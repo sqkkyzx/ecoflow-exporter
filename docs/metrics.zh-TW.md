@@ -2,7 +2,7 @@
 
 [English](metrics.md) · [简体中文](metrics.zh-CN.md) · **繁體中文** · [返回首頁](../README.zh-TW.md)
 
-本文適用於 **v0.7.0**。用 `up` 檢查抓取是否成功，用 `probe_success` 檢查設備是否就緒，再用 `ecoflow_metric_available` 檢查單項讀數。檢查失敗時請參閱[故障排查](troubleshooting.zh-TW.md)。
+本文適用於 **v0.8.0**。用 `up` 檢查抓取是否成功，用 `probe_success` 檢查設備是否就緒，再用 `ecoflow_metric_available` 檢查單項讀數。檢查失敗時請參閱[故障排查](troubleshooting.zh-TW.md)。
 
 ## 端點和標籤
 
@@ -94,6 +94,89 @@ ecoflow_metric_available{job="ecoflow",metric="ac_output_energy_wh"}
 ```promql
 increase(ecoflow_ac_outages_total{job="ecoflow"}[2m]) > 0
 ```
+
+## `/probe` 選用讀數
+
+v0.8.0 在原有 8 項設備讀數的基礎上新增 **50 項選用 Gauge**，每台設備最多可提供 58 項讀數。[欄位對照表](../ecoflow_exporter/measurements.py)只從下列各項對應的即時 Protobuf 封包取值。其他命令和 JSON 中的同名欄位不會更新這些讀數。不同設備可能只上報其中一部分。
+
+各項讀數的可用性、接收時間和資料年齡獨立計算。欄位缺失或無效時，保留上次有效值及其原接收時間。該值過期後，省略讀數並將可用性設為 0。明確上報的零值仍然有效。告警應只檢查所需欄位。例如，可用以下查詢逐台檢查電池溫度是否可用。
+
+```promql
+ecoflow_metric_available{job="ecoflow",metric="battery_temperature_celsius"}
+```
+
+這些讀數可使 `ecoflow_telemetry_available` 變為 1。它們不會觸發額外補讀，不參與 `probe_success` 判斷，也不會單獨刷新 `ecoflow_last_success_timestamp_seconds`。AC 接入狀態仍然只看原生 AC 接入旗標。
+
+### BMS 心跳封包 `32/50`（26 項）
+
+Exporter 將 mV、mA、mAh 分別除以 1,000，換算為 V、A、Ah。Ah 表示電荷量，AC 輸出累計電量另以 Wh 表示。健康度估計值、循環次數和累計充放電容量均由 BMS 上報，計算方式和重設條件尚未驗證。故障、告警和保護狀態按原始數值輸出，不推斷代碼含義。
+
+| 指標 | Protobuf 欄位 | 單位和含義 |
+|---|---|---|
+| `ecoflow_battery_voltage_volts` | `vol` | 電池組電壓（V） |
+| `ecoflow_battery_current_amperes` | `amp` | 電池組電流（A），保留上報的正負號 |
+| `ecoflow_battery_temperature_celsius` | `temp` | 電池溫度（°C） |
+| `ecoflow_battery_cycles` | `cycles` | 上報的循環次數 |
+| `ecoflow_battery_soh_percent` | `soh` | 電池健康度（SOH，%） |
+| `ecoflow_battery_real_soh_percent` | `real_soh` | BMS 上報的 real SOH 估計值（%） |
+| `ecoflow_battery_cycle_soh_percent` | `cycle_soh` | BMS 上報的循環健康度估計值（%） |
+| `ecoflow_battery_design_capacity_ah` | `design_cap` | 設計容量（Ah） |
+| `ecoflow_battery_full_capacity_ah` | `full_cap` | 滿充容量（Ah） |
+| `ecoflow_battery_remaining_capacity_ah` | `remain_cap` | 剩餘容量（Ah） |
+| `ecoflow_battery_charged_ah` | `accu_chg_cap` | 累計充入容量（Ah） |
+| `ecoflow_battery_discharged_ah` | `accu_dsg_cap` | 累計放出容量（Ah） |
+| `ecoflow_battery_input_power_watts` | `input_watts` | 電池輸入功率（W） |
+| `ecoflow_battery_output_power_watts` | `output_watts` | 電池輸出功率（W） |
+| `ecoflow_battery_cells_in_series` | `cell_series_num` | 串聯電芯數量 |
+| `ecoflow_battery_cell_min_voltage_volts` | `min_cell_vol` | 最低電芯電壓（V） |
+| `ecoflow_battery_cell_max_voltage_volts` | `max_cell_vol` | 最高電芯電壓（V） |
+| `ecoflow_battery_cell_voltage_difference_volts` | `max_vol_diff` | 上報的電芯壓差（V） |
+| `ecoflow_battery_cell_min_temperature_celsius` | `min_cell_temp` | 最低電芯溫度（°C） |
+| `ecoflow_battery_cell_max_temperature_celsius` | `max_cell_temp` | 最高電芯溫度（°C） |
+| `ecoflow_battery_balance_state` | `balance_state` | 電芯均衡狀態碼 |
+| `ecoflow_battery_fault_code` | `bms_fault` | BMS 故障碼 |
+| `ecoflow_battery_alarm_state_1` | `bms_alarm_state1` | BMS 告警狀態 1 |
+| `ecoflow_battery_alarm_state_2` | `bms_alarm_state2` | BMS 告警狀態 2 |
+| `ecoflow_battery_protection_state_1` | `bms_protect_state1` | BMS 保護狀態 1 |
+| `ecoflow_battery_protection_state_2` | `bms_protect_state2` | BMS 保護狀態 2 |
+
+### 顯示封包 `254/21`（21 項）
+
+設定項目僅供讀取。開關值 1 表示啟用，0 表示關閉。UPS 告警旗標和各模組的錯誤碼保留設備上報的原值。
+
+| 指標 | Protobuf 欄位 | 單位和含義 |
+|---|---|---|
+| `ecoflow_battery_charge_limit_percent` | `cms_max_chg_soc` | 充電上限（SOC，%） |
+| `ecoflow_battery_discharge_limit_percent` | `cms_min_dsg_soc` | 放電下限（SOC，%） |
+| `ecoflow_battery_charge_state` | `bms_chg_dsg_state` | 電池狀態。0 閒置，1 放電，2 充電 |
+| `ecoflow_ac_output_frequency_hertz` | `ac_out_freq` | AC 輸出頻率（Hz） |
+| `ecoflow_ac_charging_limit_watts` | `plug_in_info_ac_in_chg_pow_max` | AC 充電功率上限（W） |
+| `ecoflow_usb_a1_output_power_watts` | `pow_get_qcusb1` | USB-A 1 輸出功率絕對值（W） |
+| `ecoflow_usb_a2_output_power_watts` | `pow_get_qcusb2` | USB-A 2 輸出功率絕對值（W） |
+| `ecoflow_usb_c1_output_power_watts` | `pow_get_typec1` | USB-C 1 輸出功率絕對值（W） |
+| `ecoflow_usb_c2_output_power_watts` | `pow_get_typec2` | USB-C 2 輸出功率絕對值（W） |
+| `ecoflow_dc_12v_output_power_watts` | `pow_get_12v` | 12 V 直流輸出功率絕對值（W） |
+| `ecoflow_solar_input_connected` | `plug_in_info_pv_flag` | 光伏輸入接入旗標（0/1） |
+| `ecoflow_solar_input_current_limit_amperes` | `plug_in_info_pv_dc_amp_max` | 光伏輸入電流上限（A） |
+| `ecoflow_backup_reserve_enabled` | `energy_backup_en` | 備用電量功能開關（0/1） |
+| `ecoflow_backup_reserve_percent` | `energy_backup_start_soc` | 備用電量門檻（SOC，%） |
+| `ecoflow_ac_always_on_enabled` | `ac_always_on_flag` | AC 常開設定（0/1） |
+| `ecoflow_xboost_enabled` | `xboost_en` | X-Boost 開關（0/1） |
+| `ecoflow_ups_alarm` | `ups_alram` | 原生 UPS 告警旗標（0/1） |
+| `ecoflow_bms_error_code` | `bms_err_code` | 顯示封包上報的 BMS 錯誤碼 |
+| `ecoflow_pd_error_code` | `pd_err_code` | PD 錯誤碼 |
+| `ecoflow_mppt_error_code` | `mppt_err_code` | MPPT 錯誤碼 |
+| `ecoflow_inverter_error_code` | `llc_inv_err_code` | 逆變器錯誤碼 |
+
+### 運行封包 `254/22`（3 項）
+
+[三台設備的實測](development/validation.md)中，只有 R651 上報了以下三項讀數。其運行封包中標明的上報週期為 300 秒，超過預設的 120 秒有效期。即使 `probe_success=1`，以下三項讀數也可能在兩次上報之間暫時缺失。Exporter 等待下一次有效上報，不會用額定輸出電壓填補缺值。
+
+| 指標 | Protobuf 欄位 | 單位和含義 |
+|---|---|---|
+| `ecoflow_ac_output_voltage_volts` | `plug_in_info_ac_out_vol` | 上報的 AC 輸出電壓（V） |
+| `ecoflow_pcs_ac_temperature_celsius` | `temp_pcs_ac` | 功率轉換系統（PCS）交流側溫度（°C） |
+| `ecoflow_pcs_dc_temperature_celsius` | `temp_pcs_dc` | PCS 直流側溫度（°C） |
 
 ## `/probe` 會話診斷
 

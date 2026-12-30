@@ -14,6 +14,7 @@
 | 帳號登入、憑據與重試 | [ecoflow_exporter/account.py](../../ecoflow_exporter/account.py)、[ecoflow_exporter/cloud.py](../../ecoflow_exporter/cloud.py) |
 | MQTT 連線、訂閱與訊息分派 | [ecoflow_exporter/mqtt_session.py](../../ecoflow_exporter/mqtt_session.py) |
 | 即時資料與診斷指標 | [ecoflow_exporter/metrics.py](../../ecoflow_exporter/metrics.py) |
+| 按命令擷取選用欄位與換算單位 | [ecoflow_exporter/measurements.py](../../ecoflow_exporter/measurements.py)、[協議回放](../../tests/test_extra_readings.py) |
 | 型號對照、識別依據與解碼器選擇 | [ecoflow_exporter/device_models.py](../../ecoflow_exporter/device_models.py)、[ecoflow_exporter/protocol.py](../../ecoflow_exporter/protocol.py)、[識別測試](../../tests/test_device_models.py) |
 | 共用協議、補讀與 Mac 入口 | [ecoflow_exporter/protocol.py](../../ecoflow_exporter/protocol.py)、[ecoflow_exporter/recovery.py](../../ecoflow_exporter/recovery.py)、[Mac 工具的 shared.py](../../probe/ecoflow-wifi-cloud-probe/shared.py) |
 | AC 事件 | [`Collector` 與 `_ACEvents`](../../ecoflow_exporter/collector.py)、[事件回放](../../tests/test_ac_events.py) |

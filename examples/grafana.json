@@ -1352,6 +1352,744 @@
           "sort": "none"
         }
       }
+    },
+    {
+      "id": 18,
+      "title": "電池健康度",
+      "description": "BMS 上報的健康度（SOH），不代表目前剩餘電量。",
+      "gridPos": {
+        "x": 0,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 1,
+          "unit": "percent",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_soh_percent{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_soh_percent\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池健康度",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "電池循環次數",
+      "description": "BMS 的累計循環次數，與 exporter 會話及所選時間範圍無關。",
+      "gridPos": {
+        "x": 4,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "none",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_cycles{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cycles\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池循環次數",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 20,
+      "title": "電池電壓",
+      "description": "BMS 上報的整組電池電壓，單位為 V。",
+      "gridPos": {
+        "x": 8,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 3,
+          "unit": "volt",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_voltage_volts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_voltage_volts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池電壓",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 21,
+      "title": "電池電流",
+      "description": "保留 BMS 原生正負號，單位為 A。",
+      "gridPos": {
+        "x": 12,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 3,
+          "unit": "suffix:A",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_current_amperes{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_current_amperes\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池電流",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 22,
+      "title": "電池溫度",
+      "description": "BMS 上報的電池溫度，電芯最高與最低溫度另見下方趨勢。",
+      "gridPos": {
+        "x": 16,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "celsius",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_temperature_celsius{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_temperature_celsius\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池溫度",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 23,
+      "title": "電芯壓差",
+      "description": "BMS 上報的最大電芯壓差。將 V 乘以 1000，換算為 mV。",
+      "gridPos": {
+        "x": 20,
+        "y": 33,
+        "w": 4,
+        "h": 4
+      },
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "suffix:mV",
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max by (instance) (ecoflow_battery_cell_voltage_difference_volts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cell_voltage_difference_volts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)) * 1000",
+          "legendFormat": "電芯壓差",
+          "instant": true,
+          "range": false,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 24,
+      "title": "電池容量",
+      "description": "以安培小時（Ah）比較剩餘、充滿與設計容量，不能直接當作輸出電量（Wh）。",
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 3,
+          "unit": "suffix:Ah",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_remaining_capacity_ah{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_remaining_capacity_ah\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "剩餘",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_battery_full_capacity_ah{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_full_capacity_ah\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "充滿",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "max by (instance) (ecoflow_battery_design_capacity_ah{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_design_capacity_ah\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "設計",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "title": "電池輸入與輸出功率",
+      "description": "BMS 上報的電池側功率。AC 旁路供電時，負載功率與電池功率可能相差很大。",
+      "gridPos": {
+        "x": 12,
+        "y": 37,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "watt",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_input_power_watts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_input_power_watts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池輸入",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_battery_output_power_watts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_output_power_watts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "電池輸出",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "title": "電芯電壓",
+      "description": "各時間點的最低與最高電芯電壓，單位為 V。",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 3,
+          "unit": "volt",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_cell_min_voltage_volts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cell_min_voltage_volts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "最低",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_battery_cell_max_voltage_volts{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cell_max_voltage_volts\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "最高",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "title": "電芯溫度",
+      "description": "各時間點的最低與最高電芯溫度，單位為 °C。兩者相同時曲線重合。",
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0,
+          "unit": "celsius",
+          "noValue": "—",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 6,
+            "showPoints": "never",
+            "lineInterpolation": "linear",
+            "spanNulls": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (instance) (ecoflow_battery_cell_min_temperature_celsius{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cell_min_temperature_celsius\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "最低",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (instance) (ecoflow_battery_cell_max_temperature_celsius{job=\"$job\",instance=\"$instance\",sn!=\"\"} and on (instance, sn) (ecoflow_metric_available{job=\"$job\",instance=\"$instance\",sn!=\"\",metric=\"battery_cell_max_temperature_celsius\"} == 1) and on (instance, sn) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"} == 1)) and (count by (instance) (up{job=\"$job\",instance=\"$instance\",sn!=\"\"}) == 1)",
+          "legendFormat": "最高",
+          "instant": false,
+          "range": true,
+          "editorMode": "code",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
     }
   ],
   "refresh": "30s",

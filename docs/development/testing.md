@@ -21,6 +21,7 @@ python3 -m venv .agents/work/dev
 | [test_diagnostics.py](../../tests/test_diagnostics.py) | 登入、憑據取得、MQTT 連線、訂閱拒絕、提早上報、資料新鮮度、失敗次數與版本資訊 |
 | [test_device_models.py](../../tests/test_device_models.py) | 前綴與產品 ID、跨設備報頭、快取排除、衝突清值、重連與回收、無相容解碼器時停用補讀 |
 | [test_protocol.py](../../tests/test_protocol.py) | CMS 巢狀電量、AC 輸出累計電量統計項、明確的零、混合封包衝突、缺值不刷新 |
+| [test_extra_readings.py](../../tests/test_extra_readings.py) | BMS、顯示與運行報文的選用欄位，涵蓋單位換算、不同命令的同名欄位、快取、過期和補讀隔離 |
 | [test_exporter.py](../../tests/test_exporter.py) | 設定與遮蔽、TLS 與授權錯誤、HTTP、重連、補讀、120 秒邊界與單次快照 |
 | [test_ac_events.py](../../tests/test_ac_events.py) | 7 秒中斷、去重、首次讀數、快取、過期、斷線、時鐘回撥、跨設備隔離與 TTL 回收 |
 | [test_metrics.py](../../tests/test_metrics.py) | 有效來源、可用性、數值省略、單位和標籤 |

@@ -41,6 +41,22 @@ class ConsoleViewTests(unittest.TestCase):
             self.assertIn("AC 連接旗標：尚未收到有效值", text)
             self.assertNotIn("市電已", text)
 
+    def test_battery_summary_only_shows_current_bms_readings(self):
+        fields = {"battery_voltage_volts": self.field(19.873, 7),
+                  "battery_current_amperes": self.field(-0.117),
+                  "battery_temperature_celsius": self.field(0),
+                  "battery_cycles": self.field(0),
+                  "battery_soh_percent": self.field(97)}
+        text = self.snapshot(fields)
+        for shown in ("電池電壓：19.873 V（7 秒前收到）", "電池電流：-0.117 A",
+                      "電池溫度：0 °C", "循環次數：0", "電池健康度：97%"):
+            self.assertIn(shown, text)
+        for source in ({"broker_connected": False}, {"cached": True}, {"retained": True}):
+            self.assertNotIn("電池電壓", self.snapshot(fields, **source))
+        for item in (self.field(19, 123, True), self.field(19, retained=True),
+                     self.field(19, cached=True), self.field("PRIVATE")):
+            self.assertNotIn("電池電壓", self.snapshot({"battery_voltage_volts": item}))
+
     def test_energy_is_separate_from_power_and_keeps_its_own_freshness(self):
         fields = {"pow_get_ac_out": self.field(-100),
                   "ac_output_energy_wh": self.field(0, 121, True)}

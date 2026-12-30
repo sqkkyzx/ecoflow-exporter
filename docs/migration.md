@@ -2,7 +2,7 @@
 
 **English** · [简体中文](migration.zh-CN.md) · [繁體中文](migration.zh-TW.md) · [Home](../README.md)
 
-The [quick start](../README.md) pins the Compose file and image to **v0.7.0**. The default `latest` tag follows successful builds of `main` and can change independently of a release. Check the running image before applying the steps for your version.
+The [quick start](../README.md) pins the Compose file and image to **v0.8.0**. The default `latest` tag follows successful builds of `main` and can change independently of a release. Check the running image before applying the steps for your version.
 
 ## Before upgrading
 
@@ -11,6 +11,14 @@ The [quick start](../README.md) pins the Compose file and image to **v0.7.0**. T
 3. A restart resets session counters and the latest AC events. Events during the gap may be missed. Stored samples remain in your monitoring backend.
 
 If you use a floating tag such as `latest`, keep the running image and record its actual repository digest before pulling. The v0.1.1 Compose file hardcodes `latest`. For rollback, pin the old `image` field to the saved digest, for example `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`.
+
+## From v0.7.0 to v0.8.0
+
+Keep your existing Basic Auth jobs and [example alerts](../examples/ALERTS.md). The eight existing device metrics retain their names, units and labels. The [50 optional readings](metrics.md#optional-readings-on-probe) do not trigger extra GETs or change the SOC and AC checks for `probe_success`.
+
+- **Storage and alerts.** Allow up to 200 additional time series per device, including each reading’s availability, age and receipt time. Restrict custom alerts on `ecoflow_metric_available` to the `metric` values you require. AC output voltage and converter temperatures can expire between reports. Leave gaps for unavailable readings.
+- **Target aliases.** Keep existing labels for continuity. The updated [scrape example](configuration.md) preserves a nonempty `instance` and uses `device_name` if it is missing. When both are set, `device_name` supplies the exporter’s `device` label. Check that each device sharing one exporter address has a unique `instance` within its job.
+- **Dashboard.** Import the [v0.8.0 Grafana dashboard](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.8.0/examples/grafana.json) to add battery and cell panels. If you roll back to v0.7.0, the new panels receive no further readings.
 
 ## From v0.6.0 to v0.7.0
 
@@ -50,12 +58,12 @@ Version v0.1.1 used URL credentials. Starting with v0.2.0, `/probe` expects Basi
 
 **Staged migration.** If you must upgrade the exporter first, temporarily set `EXPORTER_ALLOW_LEGACY_QUERY=true` in the updated deployment. The old Compose file does not forward this setting. Never send URL credentials and the authorization header in one request. The switch is independent of TLS. After reloading the scraper, verify that only the SN and non-secret parameters remain in the target URL. Set `EXPORTER_ALLOW_LEGACY_QUERY=false` and recreate the exporter. Historical labels and access logs are unchanged.
 
-## Apply and verify v0.7.0
+## Apply and verify v0.8.0
 
 Update the `EXPORTER_IMAGE` line in the deployment’s `.env` and keep the other settings. Run the commands from the Compose directory.
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.8.0
 ```
 
 Use the same project name and Compose files for every command. For deployments using the [HTTPS override](../compose.https.yaml), replace `docker compose` below with `docker compose -f compose.yaml -f compose.https.yaml` throughout. Omitting the override when `EXPORTER_TLS_ENABLED` is unset switches the service back to HTTP.
@@ -67,7 +75,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-Reload any changed scraper settings. Check `ecoflow_exporter_build_info` on `/metrics` for `version="0.7.0"`, then query each device using its actual `job` and `instance`. Both checks should return `1` once a supported device has fresh battery and AC data.
+Reload any changed scraper settings. Check `ecoflow_exporter_build_info` on `/metrics` for `version="0.8.0"`, then query each device using its actual `job` and `instance`. Both checks should return `1` once a supported device has fresh battery and AC data.
 
 ```promql
 up{job="ecoflow",instance="home-ups"}

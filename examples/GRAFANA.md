@@ -2,7 +2,8 @@
 
 這份選用的 Grafana Classic 儀表板適合查看單台設備的電量、AC 事件與採集狀態。它從既有的 Prometheus 相容資料來源讀取設備指標，無須連線 EcoFlow 帳號，也不會安裝告警規則。
 
-- 使用 **v0.5.0 至 v0.7.0** 時，下載[本版儀表板](grafana.json)，頂部有設備型號表。
+- 使用 **v0.8.0** 時，下載 [v0.8.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.8.0/examples/grafana.json)，底部新增 10 個面板，顯示 15 項電池與電芯讀數。
+- 使用 **v0.5.0 至 v0.7.0** 時，下載 [v0.7.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/examples/grafana.json)，頂部有設備型號表。
 - 使用 **v0.4.0** 時，下載 [v0.4.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.4.0/examples/grafana.json)。
 
 [查看 v0.5.0 完整預覽](../docs/assets/grafana.png)。圖中使用模擬資料，AC 斷開 18 分鐘後恢復，期間 MQTT 與 HTTP 抓取都正常。
@@ -27,6 +28,14 @@
 | 欄位接收年齡、電量與功率 | 接收年齡以秒計，過期後仍可能有年齡。電量與 AC 功率只畫有效值，輸出功率取絕對值。 |
 
 例如，在兩次抓取之間觀測到 AC 旗標從 1 變成 0，7 秒後恢復成 1，狀態時間軸可能始終顯示「已接入」。此時斷開與恢復各增加 1，最近中斷時長為 7 秒。若設備沒有上報變化，或在下次抓取前會話已被回收，資料庫可能沒有這次事件。部署前請以實機對照原生旗標與市電狀態。
+
+## 電池與電芯（v0.8.0）
+
+底部六個數值面板顯示所選時間區間終點的電池健康度（SOH）、累計循環次數、整組電池電壓、電流、溫度與電芯壓差。健康度與剩餘電量（SOC）含義不同。電流保留原始正負號。電芯壓差直接使用電池管理系統（BMS）上報的值，從 V 換算為 mV。
+
+下方四張趨勢圖可比較剩餘、充滿與設計容量（Ah）、電池側輸入與輸出功率（W），以及電芯電壓和溫度各自的最低與最高值。AC 旁路供電時，電池輸出功率可能為 0 W，同時 AC 負載仍在用電。
+
+每條序列分別檢查對應的 `ecoflow_metric_available`。設備未上報、讀數過期或使用舊版 exporter 時，缺少的讀數留空，不補 0。HTTP 抓取失敗或別名重複時，整組讀數都會隱藏。
 
 ## 設備資訊
 

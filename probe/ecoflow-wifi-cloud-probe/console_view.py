@@ -24,8 +24,8 @@ def format_device_info(data: dict) -> str:
     return f"設備型號：{labels['model']}（{evidence[source]}）。"
 
 
-def _display_number(value: float) -> str:
-    return f"{value:.1f}".rstrip("0").rstrip(".")
+def _display_number(value: float, precision: int = 1) -> str:
+    return f"{value:.{precision}f}".rstrip("0").rstrip(".")
 
 
 def _age(value) -> str:
@@ -61,13 +61,13 @@ def _field_age(entry: dict, *, connected: bool, cached: bool) -> str:
 
 
 def _metric(label: str, unit: str, entry: dict | None, *, connected: bool, cached: bool,
-            absolute: bool = False) -> str:
+            absolute: bool = False, precision: int = 1) -> str:
     if entry is None:
         return f"{label}：尚未收到"
     value = _number(entry["value"])
     if absolute:
         value = abs(value)
-    return (f"{label}：{_display_number(value)}{unit}"
+    return (f"{label}：{_display_number(value, precision)}{unit}"
             f"（{_field_age(entry, connected=connected, cached=cached)}）")
 
 
@@ -168,4 +168,20 @@ def format_event(event: str, data: dict) -> str | None:
     else:
         flag = "AC 連接旗標：尚未收到有效值。"
     flag += "尚未實機斷電驗證，不能保證市電正常。"
-    return "\n".join([header, _readings(fields, **kwargs), flag])
+    lines = [header, _readings(fields, **kwargs)]
+    if connected and not cached:
+        battery = []
+        for name, label, unit in (
+            ("battery_voltage_volts", "電池電壓", " V"),
+            ("battery_current_amperes", "電池電流", " A"),
+            ("battery_temperature_celsius", "電池溫度", " °C"),
+            ("battery_cycles", "循環次數", ""),
+            ("battery_soh_percent", "電池健康度", "%"),
+        ):
+            item = _field(fields, (name,), valid_soc if name == "battery_soh_percent" else _number)
+            if item and not item.get("stale") and not _cached(item):
+                battery.append(_metric(label, unit, item, precision=3, **kwargs))
+        if battery:
+            lines.append("｜".join(battery))
+    lines.append(flag)
+    return "\n".join(lines)

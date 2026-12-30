@@ -13,16 +13,18 @@ Monitor **battery charge, AC input status, power and cumulative AC output energy
 
 [![Grafana example with synthetic data showing an 18-minute AC interruption while collection stays healthy](docs/assets/grafana-overview.png)](docs/assets/grafana.png)
 
-*In this Grafana example, AC input drops out for 18 minutes while MQTT and HTTP stay healthy. All readings are synthetic. [View the full dashboard](docs/assets/grafana.png)*
+*In this Grafana example, AC input drops out for 18 minutes while MQTT and HTTP stay healthy. All readings are synthetic. [View the v0.5.0 dashboard](docs/assets/grafana.png)*
 
 ## Will it work with my device?
 
-| Device | Support in v0.7.0 |
+| Device | Support in v0.8.0 |
 |---|---|
 | RIVER 3 UPS (`R655`) and RIVER 3 (`R651`), mainland China | [Hardware tests](docs/development/validation.md) confirmed battery charge, the native AC input flag, power and cumulative AC output energy |
 | RIVER 3 (`R654`) | Experimental, pending hardware tests |
 | RIVER 3 Plus (`R631`), DELTA 2 (`R331`), RIVER 2 Pro (`R62`) | Model identification only. No live readings or on-demand reads |
 | Other serial number prefixes | No live readings. See [device compatibility](docs/devices.md) |
+
+**v0.8.0** adds [50 optional readings](docs/metrics.md) to the eight in v0.7.0, including battery cycles (`ecoflow_battery_cycles`), current and cell voltage spread. In a six-minute test, two R655 units each reported 55 distinct readings and one R651 reported 58. Individual scrapes may contain fewer readings.
 
 **Upgrading from v0.4.0?** Check your SN prefix before [upgrading](docs/migration.md). Other regions and firmware remain unverified.
 
@@ -34,12 +36,12 @@ This example uses Docker Compose v2 with Prometheus or vmagent running directly 
 
 ### 1. Start the exporter
 
-Run these commands in an empty directory to use the v0.7.0 Compose file and image. Keep your account, password and device serial number (SN) out of the exporter’s `.env`. To test the source, [build locally](CONTRIBUTING.md#test-a-local-build).
+Run these commands in an empty directory to use the v0.8.0 Compose file and image. Keep your account, password and device serial number (SN) out of the exporter’s `.env`. To test the source, [build locally](CONTRIBUTING.md#test-a-local-build).
 
 ```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/compose.yaml
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.8.0/compose.yaml
 cat > .env <<'EOF'
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.8.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -105,7 +107,7 @@ AC status comes from the device’s connection flag. A reading of `0 W`, missing
 
 ## Dashboard and alerts
 
-- Import the [v0.7.0 dashboard JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/examples/grafana.json) in Grafana, select the Prometheus-compatible data source holding these metrics, then select `ecoflow` and `home-ups`. [Import guide in Traditional Chinese](examples/GRAFANA.md)
+- Import the [v0.8.0 dashboard JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.8.0/examples/grafana.json) in Grafana, select the Prometheus-compatible data source holding these metrics, then select `ecoflow` and `home-ups`. [Import guide in Traditional Chinese](examples/GRAFANA.md)
 - [Eight alert rules](examples/ALERTS.md) cover AC interruptions, low battery and collection failures. Adjust the device aliases in the [rules file](examples/vmalert.yml) and configure notification routing.
 
 Both integrations are optional. The exporter does not install dashboards, load rules or send notifications.

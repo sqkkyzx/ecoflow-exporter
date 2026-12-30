@@ -2,7 +2,7 @@
 
 [English](migration.md) · **简体中文** · [繁體中文](migration.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.7.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
+[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.8.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
 
 ## 升级前
 
@@ -11,6 +11,14 @@
 3. 重启会重置会话计数和最近的 AC 事件，期间发生的变化可能漏报。已入库的历史样本仍保存在监控系统中。
 
 使用 `latest` 等浮动标签时，请在拉取前保留当前镜像，记录正在运行的镜像的实际仓库摘要。v0.1.1 的 Compose 文件将标签写死为 `latest`。回退时请将旧文件的 `image` 固定到已记录的摘要，例如 `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`。
+
+## 从 v0.7.0 升级到 v0.8.0
+
+可沿用现有 Basic Auth 任务和[示例告警](../examples/ALERTS.md)。原有 8 项设备指标的名称、单位和标签保持不变。[新增的 50 项可选读数](metrics.zh-CN.md#probe-可选读数)不会触发额外补读。`probe_success` 仍按电量和 AC 接入标志判断设备是否就绪。
+
+- **存储和告警。** 计入各项读数的可用性、距接收的秒数和接收时间戳后，每台设备最多增加 200 条时间序列。使用 `ecoflow_metric_available` 自定义告警时，请通过 `metric` 指定要检查的读数。AC 输出电压和变流器温度可能在两次上报之间过期，缺值时请留空。
+- **目标别名。** 为保持历史曲线连续，请保留现有标签。新版[抓取示例](configuration.zh-CN.md)保留非空的 `instance`，为空时用 `device_name` 补上。两者均有值时，exporter 的 `device` 标签取自 `device_name`。多台设备共用同一地址时，请确认每台设备在任务内都有唯一的 `instance`。
+- **仪表盘。** 导入 [v0.8.0 Grafana 仪表盘](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.8.0/examples/grafana.json)即可查看新增的电池与电芯面板。回退到 v0.7.0 后，这些面板将不再收到新读数。
 
 ## 从 v0.6.0 升级到 v0.7.0
 
@@ -50,12 +58,12 @@ v0.1.1 使用 URL 传递凭据。自 v0.2.0 起，`/probe` 默认要求 Basic Au
 
 **分步迁移。** 如果必须先升级 exporter，可在新版部署中临时设置 `EXPORTER_ALLOW_LEGACY_QUERY=true`。旧版 Compose 文件不会转发该开关。单次请求不能混用 URL 凭据和认证请求头。这个开关独立于 TLS。重新加载采集配置，确认目标 URL 仅保留 SN 等参数，已无账号和密码，然后设置 `EXPORTER_ALLOW_LEGACY_QUERY=false` 并重建 exporter。历史标签和访问日志不会自动清除。
 
-## 应用并验证 v0.7.0
+## 应用并验证 v0.8.0
 
 在部署目录的 `.env` 中更新 `EXPORTER_IMAGE` 一行，保留其他设置。在 Compose 目录执行命令。
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.8.0
 ```
 
 下列每条命令都要沿用原来的项目名和 Compose 文件组合。原部署使用 [HTTPS 覆盖文件](../compose.https.yaml)时，请将下方所有 `docker compose` 换成 `docker compose -f compose.yaml -f compose.https.yaml`。如果未指定 `EXPORTER_TLS_ENABLED`，漏掉覆盖文件会使服务切回 HTTP。
@@ -67,7 +75,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.7.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
+如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.8.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
 
 ```promql
 up{job="ecoflow",instance="home-ups"}

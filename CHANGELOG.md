@@ -2,6 +2,13 @@
 
 [Upgrade guide](docs/migration.md) · [升级与迁移](docs/migration.zh-CN.md) · [升級與遷移](docs/migration.zh-TW.md) · [Release downloads](https://github.com/sqkkyzx/ecoflow-exporter/releases)
 
+## v0.8.0 · 2026-12-30
+
+- Added [50 optional device readings](docs/metrics.md) for battery health, cells, ports, limits, alarms, AC output voltage and power converter temperatures. Only fresh values appear. Additional readings do not trigger reads or change AC event detection.
+- During a [six-minute hardware test](docs/development/validation.md), two R655 devices each reported 55 of the 58 supported readings. One R651 reported all 58. Availability varies by firmware and reporting interval.
+- Added ten battery and cell panels to the [Grafana example](examples/grafana.json) and a battery summary to the Mac probe.
+- The [scrape example](vmagent.yml) accepts either `instance` or `device_name` to distinguish devices sharing one exporter address.
+
 ## v0.7.0 · 2026-12-30
 
 - Enabled live readings and on-demand reads for RIVER 3 (`R651`) in the exporter and Mac probe. The [mainland China hardware test](docs/development/validation.md) used the existing RIVER 3 decoder. The UPS variant (`R655`) keeps its own model label.

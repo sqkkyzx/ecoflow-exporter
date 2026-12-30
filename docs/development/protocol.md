@@ -37,7 +37,7 @@ R655 的 UPS 標示及報頭觀察見[中國區實測](validation.md#中國區�
 1. **判斷來源。** MQTT 僅處理指定設備的 property 與 `get_reply`。retained、讀取回覆和 JSON `latestQuotas` 快照都不能更新即時欄位、型號、最近成功時間或 AC 事件。Mac 可以顯示另行標記為快取的回覆。
 2. **解析外層。** `_unpack` 拒絕超過 2,000,000 位元組的 payload。JSON 物件分別讀取 `params` 或快照的 `data.quotaMap`。其他內容先嘗試嚴格 Base64 解碼，失敗時按原始二進位解析 `River3HeaderMessage.header[]`。MQTT 主題是設備歸屬的主要依據。報頭若帶有非空且與目標不符的 `device_sn`，整個報頭的識別與讀數都略過。
 3. **處理內層。** 只接受 `enc_type` 為 0 或 1，缺省值為 0。為 1 且 `src != 32` 時，將 `pdata` 每個位元組與 `seq` 低 8 位做 XOR。先完成整包型號判斷，獲准解碼後才按 `cmd_func` 和 `cmd_id` 選取訊息類型。略過空內容、不支援或無法解析的報頭。
-4. **擷取欄位。** `_river3` 先處理巢狀統計項，再依訊息類型擷取純量。`filtered` 將名稱轉為底線格式，只接受允許清單內的有限數值或布林值，也可轉換符合格式的數字字串。設備時間 `time_snap` 只保留為原始時間資訊，欄位年齡取本機接收時間。
+4. **擷取欄位。** `_river3` 先按命令從 Protobuf 擷取選用讀數，再處理巢狀統計項和原有純量。`filtered` 將原有純量的名稱轉為底線格式，只接受允許清單內的有限數值或布林值，也可轉換符合格式的數字字串。設備時間 `time_snap` 只保留為原始時間資訊，欄位年齡取本機接收時間。
 
 `decode_message` 是已知協議時可使用的無狀態 RIVER 3 解碼函式，沒有設備會話的識別與 SN 過濾。測試型號、來源隔離或衝突處理時，應使用 `DeviceDecoder` 或經由 Collector 回放。
 
@@ -45,8 +45,8 @@ R655 的 UPS 標示及報頭觀察見[中國區實測](validation.md#中國區�
 
 | 命令組合 | 訊息類型 | 解析重點 |
 |---|---|---|
-| 254/21 | `River3DisplayPropertyUpload` | 電量、功率、原生 AC 旗標與巢狀顯示統計 |
-| 254/22 | `River3RuntimePropertyUpload` | 運行資訊。報頭可提供整機 ID，單有 ID 不算即時讀數 |
+| 254/21 | `River3DisplayPropertyUpload` | 電量、功率、原生 AC 旗標與巢狀顯示統計，另含充放電限制、端口和錯誤碼 |
+| 254/22 | `River3RuntimePropertyUpload` | AC 輸出電壓與 PCS 交流、直流側溫度。單有整機 ID 不算即時讀數 |
 | 32/2 | `River3CMSHeartBeatReport` | 先進入 `msg32_2_1`，再讀 `cms_batt_soc` 等欄位。缺少子訊息時不刷新電量 |
 | 3/1、3/2、3/30、3/50，32/1、32/3、32/50–52，254/24–30 | `River3BMSHeartBeatReport` 候選 | 將 `soc`、`f32_show_soc`、`remain_time` 映射至獨立的 `bms_heartbeat_*` 欄位，避免混用顯示和 CMS 值 |
 
@@ -55,6 +55,16 @@ R655 的 UPS 標示及報頭觀察見[中國區實測](validation.md#中國區�
 - **SOC** 從 `cms_batt_soc`、`bms_batt_soc`、`bms_heartbeat_display_soc` 和 `bms_heartbeat_soc` 選取最新有效值。閉區間 0–100% 內的小數和 0 都有效。同一封包內的有效候選欄位不會被同名無效值覆蓋。
 - **AC 旗標** 只看 `plug_in_info_ac_charger_flag` 的 0 或 1，布林值也可轉換。不能用 `plug_in_info_ac_in_flag`、電壓或功率代替。[AC 事件與配對](architecture.md#ac-事件與配對)另行檢查連續性。
 - **功率** 取 `pow_get_ac_in` 作為 AC 輸入，從 `pow_get_ac_out`、`pow_get_ac` 選 AC 輸出。總輸入、總輸出與光伏輸入分別取 `pow_in_sum_w`、`pow_out_sum_w`、`pow_get_pv`。AC 輸出和總輸出以絕對值顯示，單位為 W。
+
+## 按命令選取讀數
+
+[選用欄位表](../../ecoflow_exporter/measurements.py)只接受 32/50 的 26 個 BMS 欄位、254/21 的 21 個顯示欄位及 254/22 的 3 個運行欄位。對每個欄位檢查 `HasField` 後才取值，保留明確的 0。缺值、非法旗標、非有限數和無效百分比不更新舊值。換算後的名稱與單位見[指標表](../metrics.zh-TW.md)。JSON 和其他 BMS 候選命令無法填入這些欄位。
+
+- 32/50 的電壓、電流與容量由 mV、mA、mAh 換算為 V、A、Ah。電流保留正負號。電芯極值和壓差採用設備的獨立欄位。三台實機的電芯陣列曾全為 0，同時最低與最高電壓均超過 3 V。
+- 254/21 的 `ac_out_freq` 為 50 Hz，32/2 的同名欄位曾為 88。充放電限制也因報文而異，這些值只採用 254/21。
+- 254/22 的輸出電壓與輸入接入狀態各自獨立。即使輸入電壓或電流為 0，也不能據此宣告停電。運行報文可能相隔數分鐘，讀數到期後省略，不提高有效期限或額外輪詢。
+
+這些欄位各自計算接收時間，不參與就緒判斷、補讀或 AC 事件配對。詳見[合成回放](../../tests/test_extra_readings.py)和[三台實機記錄](validation.md)。
 
 ## AC 輸出累計電量
 
@@ -72,7 +82,7 @@ River3DisplayPropertyUpload
 
 內部鍵為 `ac_output_energy_wh`，輸出 Gauge `ecoflow_ac_output_energy_wh`。兩台 R655 的[短期實測](validation.md#開發前的實機協議觀察)支持每單位約 1 Wh。累計起點、跨日、重啟及溢出行為仍待驗證。這是 AC 端供給負載的累計讀數，無法直接推算某段期間的市電費用或 UPS 損耗。
 
-類型 6 和 7 分別代表 AC、光伏輸入。既有實測未取得兩者的數值。電池的 `accu_chg_energy`、`accu_dsg_energy` 另屬 BMS 心跳。上述四項都不輸出，也不補 0。
+類型 6 和 7 分別代表 AC、光伏輸入。三台實測中只有一台 R651 的類型 6 帶值，觀察期間維持 1，無法核實其單位與累計行為。電池的 `accu_chg_energy`、`accu_dsg_energy` 另屬 BMS 心跳，不能用 Ah 讀數代替。上述四項都不輸出，也不補 0。
 
 ## 按需補讀
 

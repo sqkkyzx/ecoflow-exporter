@@ -6,7 +6,7 @@
 
 Check the model, serial number (SN) and account region in the EcoFlow app. Configure each device manually in the [scraper](configuration.md) using the full SN. The prefixes below are for checking compatibility. The exporter does not list devices in your account.
 
-| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.7.0 |
+| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.8.0 |
 |---|---|---|---|
 | `R655` | RIVER 3 UPS | RIVER 3 | Enabled. Battery charge, AC status, power and cumulative AC output energy observed on mainland China devices. |
 | `R651` | RIVER 3 | RIVER 3 | Enabled. One mainland China device reported battery charge, the native AC input flag, power and cumulative AC output energy. |
@@ -15,6 +15,8 @@ Check the model, serial number (SN) and account region in the EcoFlow app. Confi
 | `R331` | DELTA 2 | DELTA 2 | Identification only |
 | `R62` | RIVER 2 Pro | RIVER 2 | Identification only |
 | Other | `unknown` initially | `unknown` initially | Identification only |
+
+During a six-minute test, each of two `R655` devices reported 55 distinct readings. One `R651` reported 58, including AC output voltage and two power converter temperatures. These three readings can expire between reports. See [individual availability](metrics.md) for how to check each value.
 
 The device must be online through Wi-Fi and accessible to the configured app account. Results may vary by firmware or region. To check your own setup, close the phone app and monitor `probe_success` and the [age of each field](metrics.md) over time. Long unattended operation and the correspondence between the AC flag and actual mains outages still need verification. See the [test records](development/validation.md).
 

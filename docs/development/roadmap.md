@@ -2,6 +2,11 @@
 
 已完成項目保留對應測試及[驗證記錄](validation.md)。未完成項目列出尚缺的證據與候選工作，版本標題表示提出或實作時的背景。
 
+## v0.8.0 · 三台設備與選用讀數
+
+- [x] **DATA-05　擴充電池、電芯、端口及運行讀數。** 新增 50 項選用讀數。見[欄位表](../metrics.zh-TW.md)、[協議回放](../../tests/test_extra_readings.py)及[三台實測](validation.md)。
+- [ ] **DATA-06　核對低頻及可疑欄位。** 仍需對照不同負載下的 AC 輸入電壓與電流、充放電剩餘時間、各端口功率和故障狀態的含義。見[協議觀察](protocol.md)。
+
 ## v0.7.0 · RIVER 3
 
 - [x] **MODEL-04　支援中國區 RIVER 3（R651）。** 與 R655 共用解碼器，保留不同型號標籤。見[單台實測](validation.md)、[Exporter 測試](../../tests/test_device_models.py)及 [Mac 測試](../../probe/ecoflow-wifi-cloud-probe/test_probe.py)。
@@ -10,7 +15,8 @@
 
 - [x] **POOL-03　共用登入、憑據與 MQTT 連線。** [會話池](../../ecoflow_exporter/sessions.py) 分開管理帳號和設備。按 SN 訂閱、分派、補讀及回收，單台訂閱失敗獨立重試。見[併發測試](../../tests/test_account_pool.py)、[回環 TLS 測試](../../tests/test_shared_broker.py)和[驗證記錄](validation.md)。
 - [x] **MQTT-01　更新憑據與調整重連。** [帳號執行緒](../../ecoflow_exporter/account.py) 在重連前檢查憑據年齡，認證被拒時優先用現有 Token 換證。[連線](../../ecoflow_exporter/mqtt_session.py) 將設備重訂與帳號重連分開，短暫連線不重設退避。見[故障回放](../../tests/test_account_recovery.py)及[診斷測試](../../tests/test_diagnostics.py)。
-- [ ] **TEST-03　同帳號兩台實機驗證。** [回環驗證](validation.md)已覆蓋合成設備及模擬拒絕。仍需對照雲端的實際訂閱權限、單台離線及移除、長期重連和憑據失效後的恢復情況。
+- [x] **TEST-03　同帳號多台實機驗證。** [兩台 R655 與一台 R651](validation.md) 共用一次登入和一條 MQTT 連線，分別訂閱並取得即時讀數。
+- [ ] **TEST-04　實機異常恢復。** [回環驗證](validation.md)已覆蓋合成設備及模擬拒絕。仍需實機對照訂閱拒絕、單台離線及移除、長期重連和憑據失效後的恢復情況。
 
 ## v0.5.0 · 自動識別設備型號
 
@@ -21,7 +27,7 @@
 ## v0.4.0 · AC 輸出累計電量
 
 - [x] **DATA-03　讀取設備原生 AC 輸出累計電量。** [共用協議](../../ecoflow_exporter/protocol.py) 解析顯示統計項 2，由 `/probe` 輸出 `ecoflow_ac_output_energy_wh`，Mac 摘要同步顯示。見 [協議測試](../../tests/test_protocol.py)、[指標測試](../../tests/test_metrics.py) 與 [驗證記錄](validation.md)。
-- [ ] **DATA-04　確認累計起點與重置條件。** [兩台 R655 的短期觀察](validation.md) 支持 1 Wh 的換算，尚未驗證跨日、設備重啟或計數溢出時的行為。AC 輸入、光伏與電池充放電累計量仍缺少可驗證的讀數。
+- [ ] **DATA-04　確認累計起點與重置條件。** [兩台 R655 的短期觀察](validation.md) 支持 1 Wh 的換算，尚未驗證跨日、設備重啟或計數溢出時的行為。AC 輸入、光伏與電池充放電的累計能量（Wh）仍缺少可驗證的讀數。BMS 的累計充放電容量（Ah）另列。
 
 ## v0.3.0 · 採集狀態與故障診斷
 

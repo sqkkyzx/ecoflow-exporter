@@ -3,7 +3,7 @@ from pathlib import Path
 import platform
 import re
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 
 def _revision() -> str:
