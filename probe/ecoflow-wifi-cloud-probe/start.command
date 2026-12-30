@@ -6,7 +6,7 @@ PROJECT_DIR="$(cd "$PROBE_DIR/../.." && pwd)"
 PROBE_ENV="$PROJECT_DIR/.agents/work/ecoflow-probe-runtime"
 PROBE_CA="$PROJECT_DIR/.agents/certs/mac-system-roots.pem"
 cd "$PROBE_DIR"
-echo 'EcoFlow RIVER 3 UPS 唯讀採集測試'
+echo 'EcoFlow RIVER 3 與 RIVER 3 UPS 唯讀採集測試'
 if ! command -v python3 >/dev/null 2>&1; then
   echo '找不到 Python 3。請先安裝 Python 3.10 或以上版本。'
   read 'REPLY?按 Enter 關閉……'

@@ -2,6 +2,10 @@
 
 已完成項目保留對應測試及[驗證記錄](validation.md)。未完成項目列出尚缺的證據與候選工作，版本標題表示提出或實作時的背景。
 
+## v0.7.0 · RIVER 3
+
+- [x] **MODEL-04　支援中國區 RIVER 3（R651）。** 與 R655 共用解碼器，保留不同型號標籤。見[單台實測](validation.md)、[Exporter 測試](../../tests/test_device_models.py)及 [Mac 測試](../../probe/ecoflow-wifi-cloud-probe/test_probe.py)。
+
 ## v0.6.0 · 同帳號多設備
 
 - [x] **POOL-03　共用登入、憑據與 MQTT 連線。** [會話池](../../ecoflow_exporter/sessions.py) 分開管理帳號和設備。按 SN 訂閱、分派、補讀及回收，單台訂閱失敗獨立重試。見[併發測試](../../tests/test_account_pool.py)、[回環 TLS 測試](../../tests/test_shared_broker.py)和[驗證記錄](validation.md)。

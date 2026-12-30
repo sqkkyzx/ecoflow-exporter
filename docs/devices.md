@@ -2,13 +2,14 @@
 
 **English** · [简体中文](devices.zh-CN.md) · [繁體中文](devices.zh-TW.md) · [Home](../README.md)
 
-## Monitoring with v0.6.0
+## Check your SN prefix
 
 Check the model, serial number (SN) and account region in the EcoFlow app. Configure each device manually in the [scraper](configuration.md) using the full SN. The prefixes below are for checking compatibility. The exporter does not list devices in your account.
 
-| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.6.0 |
+| SN prefix | Model hint | Series | Live readings and on-demand reads in v0.7.0 |
 |---|---|---|---|
 | `R655` | RIVER 3 UPS | RIVER 3 | Enabled. Battery charge, AC status, power and cumulative AC output energy observed on mainland China devices. |
+| `R651` | RIVER 3 | RIVER 3 | Enabled. One mainland China device reported battery charge, the native AC input flag, power and cumulative AC output energy. |
 | `R654` | RIVER 3 | RIVER 3 | Enabled experimentally. Compatibility has yet to be verified on hardware. |
 | `R631` | RIVER 3 Plus | RIVER 3 | Identification only |
 | `R331` | DELTA 2 | DELTA 2 | Identification only |
@@ -39,7 +40,7 @@ ecoflow_device_info{device="home-ups",identification="sn_prefix",model="RIVER 3 
 | `unknown` | Insufficient information. |
 | `conflict` | Known identifiers disagree. Model and series both become `unknown`. |
 
-`R655` and `R654` share a product ID. It can corroborate the RIVER 3 family, but the UPS variant still depends on the SN prefix.
+The exporter maps `R655`, `R651` and `R654` to product ID `17665`. This ID identifies the RIVER 3 family. The SN prefix distinguishes the UPS variant.
 
 After subscription, `unsupported_model` and `model_conflict` both give `probe_success=0`. The exporter omits physical readings and sends no GET requests. A conflict clears live values and interrupts AC event pairing. Verify the SN and device in the app. The conflict persists through MQTT reconnects until the device session is recycled.
 

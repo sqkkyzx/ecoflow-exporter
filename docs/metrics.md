@@ -2,7 +2,7 @@
 
 **English** · [简体中文](metrics.zh-CN.md) · [繁體中文](metrics.zh-TW.md) · [Home](../README.md)
 
-This reference covers **v0.6.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
+This reference covers **v0.7.0**. Use `up` to check the scrape, `probe_success` to check the device and `ecoflow_metric_available` to check one reading. For failed checks, see [Troubleshooting](troubleshooting.md).
 
 ## Endpoints and labels
 

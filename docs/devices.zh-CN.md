@@ -2,13 +2,14 @@
 
 [English](devices.md) · **简体中文** · [繁體中文](devices.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-## 使用 v0.6.0 监测设备
+## 核对 SN 前缀
 
 先在 EcoFlow App 核对设备型号、序列号（SN）和账号区域。下表的前缀用于判断兼容性。在[采集端](configuration.zh-CN.md)仍需逐台填写完整 SN，exporter 不会自动列出账号下的设备。
 
-| SN 前缀 | 推测型号 | 系列 | v0.6.0 实时读数与按需补读 |
+| SN 前缀 | 推测型号 | 系列 | v0.7.0 实时读数与按需补读 |
 |---|---|---|---|
 | `R655` | RIVER 3 UPS | RIVER 3 | 启用。中国区实机已读到电池电量、AC 标志、功率和 AC 输出累计电量。 |
+| `R651` | RIVER 3 | RIVER 3 | 启用。中国区一台睿 RIVER 3 已上报电池电量、原生 AC 接入标志、功率和 AC 输出累计电量。 |
 | `R654` | RIVER 3 | RIVER 3 | 试验性启用。尚未通过实机确认上报格式是否兼容。 |
 | `R631` | RIVER 3 Plus | RIVER 3 | 仅识别 |
 | `R331` | DELTA 2 | DELTA 2 | 仅识别 |
@@ -39,7 +40,7 @@ ecoflow_device_info{device="home-ups",identification="sn_prefix",model="RIVER 3 
 | `unknown` | 暂无足够信息。 |
 | `conflict` | 已知信息相互矛盾，型号和系列都变为 `unknown`。 |
 
-`R655` 与 `R654` 共用产品 ID。该 ID 可以佐证设备属于 RIVER 3 系列，区分 UPS 子型号仍需依靠 SN 前缀。
+Exporter 将 `R655`、`R651` 和 `R654` 都映射到产品 ID `17665`。该 ID 可以佐证设备属于 RIVER 3 系列，区分 UPS 子型号仍需依靠 SN 前缀。
 
 订阅后出现 `unsupported_model` 或 `model_conflict` 时，`probe_success=0`，不输出物理读数，也不发送 GET 请求。发生冲突还会清空实时读数并中止 AC 事件配对。请核对 App 中的设备和 SN。MQTT 重连不会消除冲突，状态会保留至设备会话回收。
 

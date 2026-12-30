@@ -2,9 +2,9 @@
 
 [exporter.py](../../exporter.py) 是根目錄的啟動入口，從 [ecoflow_exporter/](../../ecoflow_exporter/) 匯入服務模組。v0.6.0 在帳號層共用登入和 MQTT 連線。各版的實測範圍見[驗證記錄](validation.md)。
 
-目標是在手機 App 完全退出時仍能監測中國區睿 RIVER 3 UPS 的電量、AC 輸入功率與接入狀態。Exporter 在背景接收雲端上報，抓取端定期讀取快照。這兩個動作的頻率可以不同。
+目標是在手機 App 完全退出時仍能監測中國區睿 RIVER 3 與 RIVER 3 UPS 的電量、AC 輸入功率與接入狀態。Exporter 在背景接收雲端上報，抓取端定期讀取快照。這兩個動作的頻率可以不同。
 
-- **即時推送**　RIVER 3 UPS（R655）→ EcoFlow 中國區 App 雲端 MQTT（TLS）→ `Collector.receive` → `DeviceDecoder` → 欄位與 AC 事件。
+- **即時推送**　RIVER 3（R651）或 RIVER 3 UPS（R655）→ EcoFlow 中國區 App 雲端 MQTT（TLS）→ `Collector.receive` → `DeviceDecoder` → 欄位與 AC 事件。
 - **抓取請求**　vmagent 或 Prometheus → exporter 的 `/probe` → `SessionPool.snapshot` → `render_metrics` → HTTP 回應。
 - **儲存與告警**　vmagent → VictoriaMetrics → vmalert 與通知。Grafana 查詢 VictoriaMetrics。
 
@@ -61,7 +61,7 @@
 
 自 v0.2.0 起，HTTP 與 HTTPS 共用預設埠 9098，由 `EXPORTER_TLS_ENABLED` 明確選擇。宿主機綁定位址、來源存取限制與協議選擇彼此獨立。服務不根據來源地址切換協議。[自簽工具](../../scripts/generate_tls.py) 可由映像的 `--generate-tls` 單次產生伺服器憑證與私鑰，正式服務唯讀掛載。採集端的信任設定及 EcoFlow 雲端 HTTPS／MQTT TLS 驗證獨立於 exporter 的 TLS 開關。實際操作見[部署](../deployment.zh-TW.md)、[設定](../configuration.zh-TW.md)與[遷移](../migration.zh-TW.md)。
 
-- 中國區 R655 已有實機記錄。R654 沿用相同 schema，仍待實測。詳見[支援的設備](../devices.zh-TW.md)。
+- 中國區 R651 與 R655 已有實機記錄。R654 沿用相同 schema，仍待實測。詳見[支援的設備](../devices.zh-TW.md)。
 - 早期中國區實測中官方 `iot-open` API 回覆服務不可用，因此目前使用 App 帳密登入及 App MQTT certification，未使用官方 AK/SK。RIVER 3 UPS 的官方手冊未列出 Plus 的 USB-B／Power Manager 通訊路徑，因此未採用 Plus 的 USB/NUT 方案。部署檔未使用 privileged、host network、USB 或藍牙。
 - 早期版本曾在臨時 Debian VM 驗證 Linux ARM64 與 QEMU 模擬的 AMD64 容器。這些測試未部署至使用者的 VM 或 CT，也未驗收實際市電中斷與恢復。各版證據分列於[驗證記錄](validation.md)。
 

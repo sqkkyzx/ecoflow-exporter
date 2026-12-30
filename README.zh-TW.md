@@ -17,14 +17,14 @@
 
 ## 我的設備能用嗎？
 
-| 設備 | v0.6.0 支援情況 |
+| 設備 | v0.7.0 支援情況 |
 |---|---|
-| 中國區睿 RIVER 3 UPS（`R655`） | [過往實機測試](docs/development/validation.md)已讀到電池電量、AC 旗標、功率與 AC 輸出累計電量 |
+| 中國區睿 RIVER 3 UPS（`R655`）與睿 RIVER 3（`R651`） | [實機測試](docs/development/validation.md)已讀到電池電量、原生 AC 接入旗標、功率與 AC 輸出累計電量 |
 | RIVER 3（`R654`） | 可試用，尚未實機驗證 |
 | RIVER 3 Plus（`R631`）、DELTA 2（`R331`）、RIVER 2 Pro（`R62`） | 僅識別型號，不提供即時讀數或按需補讀 |
 | 其他 SN 前綴 | 不提供即時讀數，詳見[相容性說明](docs/devices.zh-TW.md) |
 
-**從 v0.4.0 升級前**，請先依[遷移指南](docs/migration.zh-TW.md)核對 SN 前綴。只有 `R655` 和 `R654` 啟用即時採集。其他地區與韌體尚未驗證。
+**從 v0.4.0 升級前**，請先依[遷移指南](docs/migration.zh-TW.md)核對 SN 前綴。其他地區與韌體尚未驗證。
 
 這是非官方的唯讀工具。設備需要透過 Wi-Fi 連線到 EcoFlow 雲端，採集依賴 App 的私有介面。無須申請開發者金鑰。部署前請先確認能在 App 中看到設備在線，部署後再驗證退出 App 時設備能否持續回報。
 
@@ -34,12 +34,12 @@
 
 ### 1. 啟動 exporter
 
-在新建的空目錄中執行以下命令，下載 v0.6.0 的 Compose 檔案並固定映像版本。Exporter 的 `.env` 無須填寫設備帳號、密碼或序號。測試原始碼時可[在本機建置](CONTRIBUTING.md#test-a-local-build)。
+在新建的空目錄中執行以下命令，下載 v0.7.0 的 Compose 檔案並固定映像版本。Exporter 的 `.env` 無須填寫設備帳號、密碼或序號。測試原始碼時可[在本機建置](CONTRIBUTING.md#test-a-local-build)。
 
 ```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/compose.yaml
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/compose.yaml
 cat > .env <<'EOF'
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -105,7 +105,7 @@ AC 狀態取自設備的接入旗標。單憑 `0 W`、資料缺失或 MQTT 斷�
 
 ## 儀表板和告警
 
-- 在 Grafana 匯入 [v0.6.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/examples/grafana.json)，選擇存有上述指標的 Prometheus 相容資料來源，再選擇 `ecoflow` 和 `home-ups`。[匯入說明](examples/GRAFANA.md)
+- 在 Grafana 匯入 [v0.7.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/examples/grafana.json)，選擇存有上述指標的 Prometheus 相容資料來源，再選擇 `ecoflow` 和 `home-ups`。[匯入說明](examples/GRAFANA.md)
 - [8 條告警規則](examples/ALERTS.md)涵蓋 AC 中斷、低電量和採集異常。請依實際設備別名調整[規則檔](examples/vmalert.yml)，再設定通知管道。
 
 兩項均可選。Exporter 不會自動安裝儀表板、載入規則或傳送通知。

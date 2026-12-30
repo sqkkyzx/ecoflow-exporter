@@ -2,7 +2,7 @@
 
 這份選用的 Grafana Classic 儀表板適合查看單台設備的電量、AC 事件與採集狀態。它從既有的 Prometheus 相容資料來源讀取設備指標，無須連線 EcoFlow 帳號，也不會安裝告警規則。
 
-- 使用 **v0.5.0 或 v0.6.0** 時，下載[本版儀表板](grafana.json)，頂部有設備型號表。
+- 使用 **v0.5.0 至 v0.7.0** 時，下載[本版儀表板](grafana.json)，頂部有設備型號表。
 - 使用 **v0.4.0** 時，下載 [v0.4.0 儀表板 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.4.0/examples/grafana.json)。
 
 [查看 v0.5.0 完整預覽](../docs/assets/grafana.png)。圖中使用模擬資料，AC 斷開 18 分鐘後恢復，期間 MQTT 與 HTTP 抓取都正常。

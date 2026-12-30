@@ -2,6 +2,11 @@
 
 [Upgrade guide](docs/migration.md) · [升级与迁移](docs/migration.zh-CN.md) · [升級與遷移](docs/migration.zh-TW.md) · [Release downloads](https://github.com/sqkkyzx/ecoflow-exporter/releases)
 
+## v0.7.0 · 2026-12-30
+
+- Enabled live readings and on-demand reads for RIVER 3 (`R651`) in the exporter and Mac probe. The [mainland China hardware test](docs/development/validation.md) used the existing RIVER 3 decoder. The UPS variant (`R655`) keeps its own model label.
+- Existing scrape jobs, metric names and alert rules work unchanged. The native AC flag may arrive after the first power readings. Check [the upgrade guide](docs/migration.md) for readiness.
+
 ## v0.6.0 · 2026-12-15
 
 - Devices with the same API host, account and password share one app login and MQTT connection per exporter process. Device capacity, idle expiry and event history still apply per SN.

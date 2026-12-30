@@ -4,7 +4,7 @@
 
 每個 EcoFlow 帳號使用一個 `/probe` 抓取工作。同一工作中的設備共用帳密，各自使用獨立的序號（SN）與別名。可單獨抓取 `/metrics` 取得服務資訊，無需提供 EcoFlow 帳密。
 
-請先核對[設備支援表](devices.zh-TW.md)。v0.6.0 僅為 `R655` 和 `R654` 前綴啟用即時採集與按需補讀，其中 `R654` 仍屬實驗性支援。識別出型號並不能保證有即時讀數。
+請先核對[設備支援表](devices.zh-TW.md)。v0.7.0 支援 `R655`、`R651` 與實驗性的 `R654`。三者使用相同的抓取設定。請透過 `probe_success` 確認電量與 AC 狀態是否都有效且未過期。
 
 ## 準備帳密
 
@@ -119,7 +119,7 @@ params:
 
 | 變數 | 預設值 | 用途 |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 映像。快速開始範例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0`。 |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 映像。快速開始範例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0`。 |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | 主機發布連接埠的位址。 |
 | `EXPORTER_LISTEN` | `0.0.0.0` | 服務監聽位址。Compose 固定了容器內的監聽位址。 |
 | `EXPORTER_PORT` | `9098` | TCP 連接埠，1–65535。Compose 在主機與容器內使用相同連接埠。 |

@@ -4,7 +4,7 @@
 
 每个 EcoFlow 账号使用一个 `/probe` 抓取任务。同一任务中的设备共用账号和密码，各自使用独立的序列号（SN）与别名。可单独抓取 `/metrics` 获取服务信息，无需提供 EcoFlow 凭据。
 
-请先核对[设备支持表](devices.zh-CN.md)。v0.6.0 仅为 `R655` 和 `R654` 前缀启用实时采集和按需补读，其中 `R654` 仍属试验性支持。识别出型号并不能保证有实时读数。
+请先核对[设备支持表](devices.zh-CN.md)。v0.7.0 支持 `R655`、`R651` 和试验性的 `R654`。三者使用相同的抓取配置。请通过 `probe_success` 确认电量和 AC 状态是否都有效且未过期。
 
 ## 准备凭据
 
@@ -119,7 +119,7 @@ params:
 
 | 变量 | 默认值 | 用途 |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。快速开始示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0`。 |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose 镜像。快速开始示例固定使用 `ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0`。 |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | 宿主机发布端口的地址。 |
 | `EXPORTER_LISTEN` | `0.0.0.0` | 服务监听地址。Compose 固定了容器内的监听地址。 |
 | `EXPORTER_PORT` | `9098` | TCP 端口，1–65535。Compose 在宿主机和容器内使用相同端口。 |

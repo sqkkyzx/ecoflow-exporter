@@ -17,14 +17,14 @@
 
 ## 我的设备能用吗？
 
-| 设备 | v0.6.0 支持情况 |
+| 设备 | v0.7.0 支持情况 |
 |---|---|
-| 中国区睿 RIVER 3 UPS（`R655`） | [以往实机测试](docs/development/validation.md)已读到电池电量、AC 标志、功率和 AC 输出累计电量 |
+| 中国区睿 RIVER 3 UPS（`R655`）和睿 RIVER 3（`R651`） | [实机测试](docs/development/validation.md)已读到电池电量、原生 AC 接入标志、功率和 AC 输出累计电量 |
 | RIVER 3（`R654`） | 可试用，尚未实机验证 |
 | RIVER 3 Plus（`R631`）、DELTA 2（`R331`）、RIVER 2 Pro（`R62`） | 仅识别型号，不提供实时读数或按需补读 |
 | 其他 SN 前缀 | 不提供实时读数，详见[兼容性说明](docs/devices.zh-CN.md) |
 
-**从 v0.4.0 升级前**，请先按[迁移指南](docs/migration.zh-CN.md)核对 SN 前缀。只有 `R655` 和 `R654` 启用实时采集。其他地区和固件尚未验证。
+**从 v0.4.0 升级前**，请先按[迁移指南](docs/migration.zh-CN.md)核对 SN 前缀。其他地区和固件尚未验证。
 
 这是非官方的只读工具。设备需要通过 Wi-Fi 连接 EcoFlow 云端，采集依赖 App 的私有接口。无需申请开发者密钥。部署前请确认能在 App 中看到设备在线，部署后再验证退出 App 时设备能否持续上报。
 
@@ -34,12 +34,12 @@
 
 ### 1. 启动 exporter
 
-在新建的空目录中执行以下命令，下载 v0.6.0 的 Compose 文件并固定镜像版本。Exporter 的 `.env` 无需填写设备账号、密码或序列号。测试源码时可[在本地构建](CONTRIBUTING.md#test-a-local-build)。
+在新建的空目录中执行以下命令，下载 v0.7.0 的 Compose 文件并固定镜像版本。Exporter 的 `.env` 无需填写设备账号、密码或序列号。测试源码时可[在本地构建](CONTRIBUTING.md#test-a-local-build)。
 
 ```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/compose.yaml
+curl -fsSLo compose.yaml https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/compose.yaml
 cat > .env <<'EOF'
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
 EXPORTER_BIND_IP=127.0.0.1
 EXPORTER_PORT=9098
 EXPORTER_TLS_ENABLED=false
@@ -105,7 +105,7 @@ AC 状态取自设备的接入标志。仅凭 `0 W`、数据缺失或 MQTT 断�
 
 ## 仪表盘和告警
 
-- 在 Grafana 导入 [v0.6.0 仪表盘 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.6.0/examples/grafana.json)，选择存有上述指标的 Prometheus 兼容数据源，再选择 `ecoflow` 和 `home-ups`。[导入说明](examples/GRAFANA.md)
+- 在 Grafana 导入 [v0.7.0 仪表盘 JSON](https://raw.githubusercontent.com/sqkkyzx/ecoflow-exporter/v0.7.0/examples/grafana.json)，选择存有上述指标的 Prometheus 兼容数据源，再选择 `ecoflow` 和 `home-ups`。[导入说明](examples/GRAFANA.md)
 - [8 条告警规则](examples/ALERTS.md)覆盖 AC 中断、低电量和采集异常。请按实际设备别名调整[规则文件](examples/vmalert.yml)，再配置通知渠道。
 
 两项均可选。Exporter 不会自动安装仪表盘、加载规则或发送通知。

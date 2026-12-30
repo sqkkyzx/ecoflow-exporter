@@ -12,7 +12,7 @@
   "annotations": {
     "list": []
   },
-  "description": "EcoFlow RIVER 3 UPS 單台設備監測。AC 接入狀態來自原生旗標，資料空白時無法判定是否中斷。",
+  "description": "EcoFlow RIVER 3 與 RIVER 3 UPS 單台設備監測。AC 接入狀態來自原生旗標，資料空白時無法判定是否中斷。",
   "editable": true,
   "graphTooltip": 1,
   "id": null,

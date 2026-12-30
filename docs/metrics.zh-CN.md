@@ -2,7 +2,7 @@
 
 [English](metrics.md) · **简体中文** · [繁體中文](metrics.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-本文适用于 **v0.6.0**。用 `up` 检查抓取是否成功，用 `probe_success` 检查设备是否就绪，再用 `ecoflow_metric_available` 检查单个读数。检查失败时请参阅[故障排查](troubleshooting.zh-CN.md)。
+本文适用于 **v0.7.0**。用 `up` 检查抓取是否成功，用 `probe_success` 检查设备是否就绪，再用 `ecoflow_metric_available` 检查单个读数。检查失败时请参阅[故障排查](troubleshooting.zh-CN.md)。
 
 ## 端点和标签
 

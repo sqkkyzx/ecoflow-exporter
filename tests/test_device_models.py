@@ -35,6 +35,7 @@ class DeviceModelTests(unittest.TestCase):
         for prefix, model, series, enabled in (
             ("r655", "RIVER 3 UPS", "RIVER 3", True),
             ("R654", "RIVER 3", "RIVER 3", True),
+            ("r651", "RIVER 3", "RIVER 3", True),
             ("R631", "RIVER 3 Plus", "RIVER 3", False),
             ("R331", "DELTA 2", "DELTA 2", False),
             ("R62", "RIVER 2 Pro", "RIVER 2", False),
@@ -72,6 +73,41 @@ class DeviceModelTests(unittest.TestCase):
             self.assertIn(f'ecoflow_{name}{{device="river3"}} 0.0\n', body)
         for secret in ("R655TEST1234", "PRIVATE_MODULE", "17665", "device_sn", "module_sn"):
             self.assertNotIn(secret.lower(), body.lower())
+
+    def test_r651_requires_a_live_native_ac_flag_even_with_input_power(self):
+        now = 1000
+        c = Collector(Config("test", "unused", "R651TEST1234"), api=object(), clock=lambda: now)
+        c.connected = c.subscribed = True
+        display = pb.River3DisplayPropertyUpload(pow_get_ac_in=120, pow_get_ac_out=-110)
+        display.display_statistics_sum.list_info.add(statistics_object=2, statistics_content=45)
+        header = pb.River3Header(cmd_func=254, cmd_id=21, product_id=17665, device_sn=c.config.sn,
+                                 pdata=display.SerializeToString())
+        cms = pb.River3CMSHeartBeatReport()
+        cms.msg32_2_1.cms_batt_soc = 72.5
+        heartbeat = pb.River3Header(cmd_func=32, cmd_id=2, pdata=cms.SerializeToString())
+        c.receive(packet(header))
+        c.receive(packet(heartbeat))
+        self.assertEqual(c.snapshot()["device_info"], dict(model="RIVER 3", series="RIVER 3",
+                                                          identification="sn_and_product_id"))
+        self.assertEqual(collection_state(c.snapshot()), "incomplete_data")
+        self.assertEqual(missing_or_stale(c.recovery_snapshot()), "no_data")
+        c.receive(packet(report(17665, ac=1)), reply=True)
+        self.assertNotIn("plug_in_info_ac_charger_flag", c.values)
+        now += 100
+        flag = pb.River3DisplayPropertyUpload(plug_in_info_ac_charger_flag=0)
+        c.receive(packet(pb.River3Header(cmd_func=254, cmd_id=21, pdata=flag.SerializeToString())))
+        self.assertTrue(c.ready())
+        self.assertIsNone(missing_or_stale(c.recovery_snapshot()))
+        body = render_metrics(c.snapshot()).decode()
+        for name, value in (("battery_soc_percent", 72.5), ("ac_connected", 0.0),
+                            ("ac_input_power_watts", 120.0), ("ac_output_power_watts", 110.0),
+                            ("ac_output_energy_wh", 45.0)):
+            self.assertIn(f'ecoflow_{name}{{device="river3"}} {value}\n', body)
+        now += 121
+        c.receive(packet(heartbeat, header))
+        self.assertEqual(collection_state(c.snapshot()), "stale_data")
+        self.assertNotIn(b"ecoflow_ac_connected{", render_metrics(c.snapshot()))
+        self.assertEqual(missing_or_stale(c.recovery_snapshot()), "stale_data")
 
     def test_runtime_header_alone_is_not_a_live_measurement(self):
         c = Collector(Config("test", "unused", "R654TEST1234"), api=object())

@@ -2,7 +2,7 @@
 
 [English](migration.md) · **简体中文** · [繁體中文](migration.zh-TW.md) · [返回首页](../README.zh-CN.md)
 
-[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.6.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
+[快速开始](../README.zh-CN.md)将 Compose 文件和镜像固定到 **v0.7.0**。默认的 `latest` 随 `main` 成功构建而更新，可能与发布版不同。先确认正在运行的版本，再按来源版本选择步骤。
 
 ## 升级前
 
@@ -11,6 +11,12 @@
 3. 重启会重置会话计数和最近的 AC 事件，期间发生的变化可能漏报。已入库的历史样本仍保存在监控系统中。
 
 使用 `latest` 等浮动标签时，请在拉取前保留当前镜像，记录正在运行的镜像的实际仓库摘要。v0.1.1 的 Compose 文件将标签写死为 `latest`。回退时请将旧文件的 `image` 固定到已记录的摘要，例如 `ghcr.io/sqkkyzx/ecoflow-exporter@sha256:<digest>`。
+
+## 从 v0.6.0 升级到 v0.7.0
+
+新增睿 RIVER 3（`R651`）支持，抓取方式与 `R655` 相同。可沿用现有 Basic Auth 任务、标签和告警规则。添加新设备时，在[抓取配置](configuration.zh-CN.md)中填写完整 SN 和唯一别名。
+
+查看 `ecoflow_device_info` 中的 `model="RIVER 3"`。功率可能先于原生 AC 接入标志出现。等到 `probe_success=1` 再确认电量和 AC 状态均有效且未过期。回退至 v0.6.0 后，`R651` 将停止实时采集和按需补读。
 
 ## 从 v0.5.0 升级到 v0.6.0
 
@@ -44,12 +50,12 @@ v0.1.1 使用 URL 传递凭据。自 v0.2.0 起，`/probe` 默认要求 Basic Au
 
 **分步迁移。** 如果必须先升级 exporter，可在新版部署中临时设置 `EXPORTER_ALLOW_LEGACY_QUERY=true`。旧版 Compose 文件不会转发该开关。单次请求不能混用 URL 凭据和认证请求头。这个开关独立于 TLS。重新加载采集配置，确认目标 URL 仅保留 SN 等参数，已无账号和密码，然后设置 `EXPORTER_ALLOW_LEGACY_QUERY=false` 并重建 exporter。历史标签和访问日志不会自动清除。
 
-## 应用并验证 v0.6.0
+## 应用并验证 v0.7.0
 
 在部署目录的 `.env` 中更新 `EXPORTER_IMAGE` 一行，保留其他设置。在 Compose 目录执行命令。
 
 ```dotenv
-EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0
+EXPORTER_IMAGE=ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0
 ```
 
 下列每条命令都要沿用原来的项目名和 Compose 文件组合。原部署使用 [HTTPS 覆盖文件](../compose.https.yaml)时，请将下方所有 `docker compose` 换成 `docker compose -f compose.yaml -f compose.https.yaml`。如果未指定 `EXPORTER_TLS_ENABLED`，漏掉覆盖文件会使服务切回 HTTP。
@@ -61,7 +67,7 @@ docker compose up -d --wait ecoflow-exporter
 docker compose ps
 ```
 
-如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.6.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
+如有改动，重新加载采集配置。在 `/metrics` 检查 `ecoflow_exporter_build_info` 中的 `version="0.7.0"`，再按各设备实际的 `job` 和 `instance` 逐台查询。受支持设备的电池电量和 AC 状态均有效且未过期时，以下两项应都返回 `1`。
 
 ```promql
 up{job="ecoflow",instance="home-ups"}

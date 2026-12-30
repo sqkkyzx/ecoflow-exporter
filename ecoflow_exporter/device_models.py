@@ -21,6 +21,7 @@ RIVER_3_PLUS = Model("RIVER 3 Plus", "RIVER 3", 17409)
 PREFIXES = {
     "R655": RIVER_3_UPS,
     "R654": RIVER_3,
+    "R651": RIVER_3,
     "R631": RIVER_3_PLUS,
     "R331": Model("DELTA 2", "DELTA 2"),
     "R62": Model("RIVER 2 Pro", "RIVER 2"),

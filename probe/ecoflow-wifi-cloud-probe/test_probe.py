@@ -338,6 +338,19 @@ class CloudModelTests(unittest.TestCase):
         publish.assert_called_once()
         self.assertTrue(publish.call_args.args[0].endswith("/thing/property/get"))
 
+    def test_r651_live_zeros_stop_reads_after_initial_request(self):
+        sn = "R651TEST1234"
+        snapshots, publish, status = self.capture(sn, [[], [(self.packet(17665, sn), "live")], [], []])
+        self.assertEqual(snapshots[0]["device_info"]["identification"], "sn_prefix")
+        self.assertEqual(snapshots[-1]["device_info"], dict(model="RIVER 3", series="RIVER 3",
+                                                             identification="sn_and_product_id"))
+        self.assertEqual(snapshots[-1]["fields"]["cms_batt_soc"]["value"], 0)
+        self.assertEqual(snapshots[-1]["ac_charger_flag_state"], "flag_off")
+        self.assertIn("RIVER 3", status)
+        self.assertNotIn("RIVER 3 UPS", status)
+        publish.assert_called_once()
+        self.assertTrue(publish.call_args.args[0].endswith(f"/{sn}/thing/property/get"))
+
     def test_conflict_after_last_scheduled_snapshot_is_visible_in_status(self):
         snapshots, _, status = self.capture("R655TEST1234", [[(self.packet(17665), "live")]],
                                             final=[(self.packet(17409), "live")])

@@ -4,7 +4,7 @@
 
 Run one `/probe` job per EcoFlow account. Every device in that job uses the same credentials and has its own serial number (SN) and alias. An optional `/metrics` job collects service information with no EcoFlow credentials.
 
-Check the [device support table](devices.md) first. In v0.6.0, only the `R655` and `R654` prefixes enable live readings and on-demand reads. Support for `R654` is experimental. A model name alone cannot confirm that data is available.
+Check the [device support table](devices.md) first. The exporter supports `R655`, `R651` and experimental `R654` in v0.7.0. All three use the same scrape settings. Check `probe_success` for fresh battery and AC readings.
 
 ## Prepare credentials
 
@@ -119,7 +119,7 @@ Use [.env.example](../.env.example) as a reference. Apply changes with `docker c
 
 | Variable | Default | Use |
 |---|---|---|
-| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.6.0` to match the quick start. |
+| `EXPORTER_IMAGE` | `ghcr.io/sqkkyzx/ecoflow-exporter:latest` | Compose image. Pin `ghcr.io/sqkkyzx/ecoflow-exporter:v0.7.0` to match the quick start. |
 | `EXPORTER_BIND_IP` | `127.0.0.1` | Host address for the published port. |
 | `EXPORTER_LISTEN` | `0.0.0.0` | Listener address. Compose fixes it inside the container. |
 | `EXPORTER_PORT` | `9098` | TCP port, 1–65535. Compose uses the same port on both sides. |
