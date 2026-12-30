@@ -1,9 +1,6 @@
 name: Build and publish container
 
 on:
-  pull_request:
-    branches:
-      - main
   push:
     branches:
       - main
@@ -19,7 +16,12 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # The persistent Docker hosts are shared. Never run pull request code here.
+    if: >-
+      github.repository == 'sqkkyzx/ecoflow-exporter' &&
+      github.event_name == 'push' && !github.event.deleted &&
+      github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: [self-hosted, Linux, X64, debian-13, docker, ecoflow-exporter]
     timeout-minutes: 20
     steps:
       - name: Check out source
@@ -38,16 +40,20 @@ jobs:
           ./gitleaks git --redact=100 --no-banner --log-opts=HEAD "$GITHUB_WORKSPACE"
           ./gitleaks dir --redact=100 --no-banner "$GITHUB_WORKSPACE"
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          python-version: '3.12'
+          version: '0.13.8'
+          enable-cache: false
 
       - name: Run offline exporter and Mac probe tests
         run: |
-          python -m pip install -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
-          python -B -m unittest discover -s tests -p 'test_*.py'
-          python -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py'
+          set -euo pipefail
+          uv venv --python 3.12 "$RUNNER_TEMP/venv"
+          python="$RUNNER_TEMP/venv/bin/python"
+          uv pip install --python "$python" -r requirements.txt -r probe/ecoflow-wifi-cloud-probe/requirements.txt
+          "$python" -B -m unittest discover -s tests -p 'test_*.py'
+          "$python" -B -m unittest discover -s probe/ecoflow-wifi-cloud-probe -p 'test_*.py'
 
       - name: Check and test alert rules
         working-directory: examples
@@ -62,15 +68,18 @@ jobs:
 
       - name: Validate Compose and test the local image without device credentials
         run: |
+          set -euo pipefail
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.https.yaml config --quiet
-          docker build --build-arg VCS_REF="$GITHUB_SHA" -t ecoflow-exporter:ci .
-          bash .github/scripts/smoke-container.sh ecoflow-exporter:ci linux/amd64
+          image="ecoflow-exporter:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
+          docker build --build-arg VCS_REF="$GITHUB_SHA" -t "$image" .
+          bash .github/scripts/smoke-container.sh "$image" linux/amd64
 
   publish:
     needs: validate
-    if: github.event_name == 'push' && !github.event.deleted
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, debian-13, docker, ecoflow-exporter]
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
@@ -80,8 +89,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Isolate Docker credentials for this job
+        run: |
+          config=$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")
+          printf 'DOCKER_CONFIG=%s\n' "$config" >> "$GITHUB_ENV"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

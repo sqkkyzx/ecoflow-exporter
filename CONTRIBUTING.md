@@ -58,6 +58,8 @@ Look for `ok` and `ecoflow_exporter_build_info`. For an untouched checkout, add 
 
 ## Before publishing
 
-The [container workflow](.github/workflows/publish-container.yml) checks for secrets, runs both Python suites, tests the rules, validates Compose and smoke-tests a local image. Pushes to `main` and `v*` tags also publish to GHCR after checks on Linux amd64 and arm64. Only `main` updates `latest`.
+The [container workflow](.github/workflows/publish-container.yml) runs on repository-scoped Debian 13 x64 runners with Docker and the `ecoflow-exporter` label. Only owner pushes to `main` and `v*` tags trigger it. Run the checks above locally before proposing changes. Keep untrusted pull request code off these persistent machines.
+
+The workflow checks for secrets, runs both Python suites, tests the rules, validates Compose and smoke-tests a local image. It publishes to GHCR after checks on Linux amd64 and arm64. Only `main` updates `latest`.
 
 For a release, align the version in [ecoflow_exporter/build_info.py](ecoflow_exporter/build_info.py), the [changelog](CHANGELOG.md), pinned user examples and dashboard links. Verify the published image digest, both platforms and the exported version. Record offline, container and hardware evidence separately in the [validation records](docs/development/validation.md).
